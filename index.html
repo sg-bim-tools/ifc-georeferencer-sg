@@ -1,0 +1,71 @@
+<!doctype html>
+<!-- Modified from IFC Georeferencer by Bedrock.engineer (Apache-2.0) for IFC Georeferencer SG, 2026. See NOTICE. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>IFC Georeferencer SG — CORENET X georeferencing check</title>
+    <meta
+      name="description"
+      content="Check and fix IFC georeferencing for Singapore CORENET X (SVY21 / EPSG:3414) in your browser. The model never leaves your computer."
+    />
+
+    <meta
+      name="author"
+      content="IFC Georeferencer SG, based on IFC Georeferencer by Bedrock.engineer"
+    />
+
+    <!-- Theme before first paint, so dark mode has no light flash. Same key
+         and rules as src/lib/theme.ts (a unit test keeps the two in step). -->
+    <script>
+      (function () {
+        var t;
+        try {
+          t = JSON.parse(localStorage.getItem("ifcgref:theme:v1"));
+        } catch (e) {}
+        if (t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches))
+          document.documentElement.classList.add("dark");
+      })();
+    </script>
+
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <meta name="theme-color" content="hsl(180, 0%, 100%)" />
+
+    <!-- Open Graph. og:url / og:image need the absolute site URL; add them
+         at publish time. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="IFC Georeferencer SG" />
+    <meta
+      property="og:title"
+      content="IFC Georeferencer SG | CORENET X georeferencing check"
+    />
+    <meta
+      property="og:description"
+      content="Check and fix IFC georeferencing for Singapore CORENET X (SVY21 / EPSG:3414) in your browser. The model never leaves your computer."
+    />
+    <meta property="og:locale" content="en_SG" />
+
+    <!-- Twitter / X -->
+    <meta name="twitter:card" content="summary" />
+    <meta
+      name="twitter:title"
+      content="IFC Georeferencer SG | CORENET X georeferencing check"
+    />
+    <meta
+      name="twitter:description"
+      content="Check and fix IFC georeferencing for Singapore CORENET X (SVY21 / EPSG:3414) in your browser. The model never leaves your computer."
+    />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;1,100;1,200;1,300;1,400;1,500;1,600;1,700&family=IBM+Plex+Sans+Condensed:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;1,100;1,200;1,300;1,400;1,500;1,600;1,700&family=IBM+Plex+Sans:ital,wght@0,100..700;1,100..700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "_about": "Meanings of non-numeric Master Plan GPR values, each from a named URA source. null = no source found: show the raw code + 'see URA Master Plan'. build-sg-lots.mjs fails on any code not listed here.",
+  "LND": {
+    "meaning": "GPR of landed houses is resultant of the allowable building envelope",
+    "sourceUrl": "https://eservice.ura.gov.sg/maps/js/service/SiteDNAService.js",
+    "readOn": "2026-12-03"
+  },
+  "EVA": {
+    "meaning": "Subject to detailed evaluation",
+    "institutionNote": "Refer to the DC handbooks for more details",
+    "institutionZones": ["EDUCATIONAL INSTITUTION", "PLACE OF WORSHIP", "CIVIC & COMMUNITY INSTITUTION"],
+    "sourceUrl": "https://eservice.ura.gov.sg/maps/js/service/SiteDNAService.js",
+    "readOn": "2026-12-03"
+  },
+  "NA": {
+    "meaning": "Road/waterbody land: plot ratio follows the adjoining zone, assigned by the competent authority",
+    "sourceUrl": "https://isomer-user-content.by.gov.sg/467/411a4d45-c03d-4322-b57c-497714595cdd/MP25WrittenStatement.pdf",
+    "sourceSection": "Master Plan 2025 Written Statement §5.8–5.9, §6.0–6.2",
+    "readOn": "2026-12-03"
+  },
+  "SDP": null
+}

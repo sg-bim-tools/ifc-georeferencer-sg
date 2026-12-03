@@ -1,0 +1,74 @@
+IFC Georeferencer SG — based on IFC Georeferencer by Bedrock.engineer for
+buildingSMART Nederland (Apache 2.0). Modified for Singapore CORENET X.
+
+Disclaimer: IFC Georeferencer SG is an independent, unofficial tool. It is not
+affiliated with, endorsed by or connected to CORENET X, the Building and
+Construction Authority (BCA), the Urban Redevelopment Authority (URA), the
+Singapore Land Authority (SLA) or any other Singapore government agency or
+authority, nor with Bedrock.engineer or buildingSMART. A pass here does not
+mean a submission will be accepted: always check against the official CORENET
+X requirements. Provided as is, without warranty (see LICENSE).
+
+Original project: https://github.com/bedrock-engineer/ifc-georeferencer
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+Singapore changes: Copyright 2026 the IFC Georeferencer SG contributors,
+also under the Apache License, Version 2.0.
+
+Every source file changed from the original starts with the line
+"Modified from IFC Georeferencer by Bedrock.engineer ... See NOTICE."
+package.json and package-lock.json (JSON cannot hold comments) were also
+changed: new name, version and scripts, Apache-2.0 license field, original
+author and funding fields removed, dependencies changed.
+
+What changed from the original:
+
+- Singapore defaults: SVY21 / EPSG:3414 as the default CRS, OneMap address
+  search (with the user's own OneMap token, else OpenStreetMap Nominatim on
+  Enter) and OneMap basemaps.
+- CORENET X Check mode (default): pass/fail for one IfcSite only,
+  IfcProjectedCRS is SVY21 / EPSG:3414, SITEBOUNDARY exists, and the IfcSite
+  placement lands in Singapore. The file is not changed.
+- CORENET X Fix mode (opt-in): writes the SVY21 easting, northing, height and
+  rotation onto the IfcSite placement, names EPSG:3414 in IfcProjectedCRS and
+  zeroes IfcMapConversion.
+- An empty IfcMapConversion.Scale is read as the unit ratio (model unit ÷ map
+  unit, e.g. mm → m = 0.001) everywhere in the app. This differs from the
+  original, which reads an empty Scale as 1.
+- The map outline is taken from the SITEBOUNDARY / SITECOVERAGE geometry.
+- Dutch map layers, address search and data sources removed.
+- Own name and branding; visitor counter and custom domain removed.
+- 3D "Buildings" layer: Overture Maps buildings (PMTiles hosted by Overture,
+  read with the `pmtiles` package by Protomaps, BSD-3-Clause), falling back to
+  OpenFreeMap / OpenStreetMap buildings if Overture fails to load.
+- 3D "Trees" layer: trees cut from the Meta & WRI canopy height map.
+- Site & lot card and "Lots" map layer: SLA land lots (outlines and lot
+  numbers) and URA Master Plan 2025 land use and gross plot ratio, cut into
+  1 km cells (public/data/lots/).
+
+Third-party libraries bundled into the site keep their own licenses; their
+texts are in THIRD_PARTY_LICENSES.txt next to the built site.
+
+Coordinate reference system definitions (crs-index.json) come from the EPSG
+Geodetic Parameter Dataset (IOGP, https://epsg.org), via the epsg-index
+package.
+
+Map data shown in the app (credited in the map's attribution):
+
+- Buildings: © OpenStreetMap contributors (ODbL), © Overture Maps Foundation,
+  Google Open Buildings (CC BY 4.0), Microsoft (ODbL), Esri Community Maps
+  contributors (CC BY 4.0) — https://docs.overturemaps.org/attribution/
+- Fallback buildings: OpenFreeMap, © OpenMapTiles, data from OpenStreetMap.
+- Trees: Canopy height © Meta & WRI, CC BY 4.0; source imagery © 2016 Vantor
+  — https://registry.opendata.aws/dataforgood-fb-forestsv2/
+- Land lots: Contains information from SLA Cadastral Land Parcel
+  (data.gov.sg dataset d_e7395d743076a2bcc487b0d12b9bf33b).
+- Land use and gross plot ratio: Contains information from URA Amendment to
+  Master Plan 2025 Land Use Layer (data.gov.sg dataset
+  d_7a03324bed531cdff76a16239b0e84e1).
+- Trees land mask (used once, when building public/data/sg-trees.*): URA
+  Master Plan 2019 Planning Area Boundary (No Sea) (data.gov.sg dataset
+  d_4765db0e87b9c86336792efe8a1f7a66).
+- These three datasets are from data.gov.sg, made available under the
+  Singapore Open Data Licence v1.0 — https://data.gov.sg/open-data-licence
+- Lot-number labels: Noto Sans fonts served by OpenFreeMap
+  (https://tiles.openfreemap.org/fonts/).

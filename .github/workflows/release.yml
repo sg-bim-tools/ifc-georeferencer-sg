@@ -1,0 +1,28 @@
+name: Create release
+
+# Manual only. Created by github-actions, so no personal account is shown as
+# the release author. Makes a draft; publish it on GitHub after a look.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Version tag, e.g. v1.0.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Inputs go through env, never inline ${{ }} in the shell (injection).
+      - run: >
+          gh release create "$TAG" --draft
+          --target "$GITHUB_SHA"
+          --title "IFC Georeferencer SG $TAG"
+          --notes-file .github/RELEASE_NOTES.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}

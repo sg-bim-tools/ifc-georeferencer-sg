@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "count": 1308509,
+  "lon0": 103.6,
+  "lat0": 1.15,
+  "metresPerDegLon": 111288.649,
+  "metresPerDegLat": 110574.891,
+  "attribution": "Canopy height © Meta & WRI, CC BY 4.0; source imagery © 2016 Vantor",
+  "source": "https://dataforgood-fb-data.s3.amazonaws.com/forests/v2/global/dinov3_global_chm_v2_ml3/chm/{quadkey}.tif",
+  "imageryYears": "2014–2019",
+  "boundary": "d_4765db0e87b9c86336792efe8a1f7a66",
+  "built": "2026-12-03"
+}

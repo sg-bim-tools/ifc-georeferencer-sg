@@ -1,0 +1,440 @@
+/* Modified from IFC Georeferencer by Bedrock.engineer (Apache-2.0) for IFC Georeferencer SG, 2026. See NOTICE. */
+@import "tailwindcss";
+
+/* Dark theme: a `dark` class on <html> (set by src/lib/use-theme.ts and the
+   pre-paint script in index.html), not the OS media query alone, so the
+   header switch can override the OS. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans:
+    "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono:
+    "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", "Courier New", monospace;
+}
+
+/* One accent: the semantic `accent` scale = Tailwind v4 teal, values
+   copied from node_modules/tailwindcss/theme.css (a unit test checks they
+   match). `static` makes Tailwind emit every var even when no
+   utility uses it, so var(--color-accent-*) in button.css always exists.
+   Use accent-* for buttons, links, selected, focus and loading; status
+   colours stay separate: green pass, red fail, amber warning. */
+@theme static {
+  --color-accent-50: oklch(98.4% 0.014 180.72);
+  --color-accent-100: oklch(95.3% 0.051 180.801);
+  --color-accent-200: oklch(91% 0.096 180.426);
+  --color-accent-300: oklch(85.5% 0.138 181.071);
+  --color-accent-400: oklch(77.7% 0.152 181.912);
+  --color-accent-500: oklch(70.4% 0.14 182.503);
+  --color-accent-600: oklch(60% 0.118 184.704);
+  --color-accent-700: oklch(51.1% 0.096 186.391);
+  --color-accent-800: oklch(43.7% 0.078 188.216);
+  --color-accent-900: oklch(38.6% 0.063 188.416);
+  --color-accent-950: oklch(27.7% 0.046 192.524);
+}
+
+html,
+body,
+#root {
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100%;
+  overflow: hidden !important;
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.main-grid {
+  display: grid;
+  grid-template-areas:
+    "header header header"
+    "sidebar map guide"
+    "diagnostics diagnostics diagnostics";
+  height: 100%;
+  overflow: hidden;
+  grid-template-rows: min-content 1fr min-content;
+  grid-template-columns: 424px 1fr var(--guide-width, 0px);
+  max-height: 100%;
+  transition: grid-template-columns 220ms ease;
+}
+
+/* Target the hidden input inside the Radio */
+/* Target BOTH the wrapper and the input */
+.group span:has(input[type="radio"]),
+.group input[type="radio"] {
+  position: absolute !important;
+  top: 0 !important; /* Move it to the TOP of the label */
+  left: 0 !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  clip: rect(0 0 0 0) !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  white-space: nowrap !important;
+}
+
+/* MapLibre control groups: same 6 px radius as the app's buttons and the
+   custom map controls (rounded-md). */
+.maplibregl-ctrl-group {
+  border-radius: 6px;
+}
+.maplibregl-ctrl-group button:first-child {
+  border-radius: 6px 6px 0 0;
+}
+.maplibregl-ctrl-group button:last-child {
+  border-radius: 0 0 6px 6px;
+}
+.maplibregl-ctrl-group button:only-child {
+  border-radius: inherit;
+}
+/* Keyboard focus on MapLibre's buttons: the app's accent ring. */
+.maplibregl-ctrl button:focus-visible {
+  box-shadow: 0 0 0 2px var(--color-accent-600);
+}
+.dark .maplibregl-ctrl button:focus-visible {
+  box-shadow: 0 0 0 2px var(--color-accent-400);
+}
+
+/* OneMap's required attribution starts with its logo <img>; keep it on the
+   attribution line (https://www.onemap.gov.sg/docs/maps/). */
+.maplibregl-ctrl-attrib img {
+  display: inline;
+}
+/* Long credits (the Lots open-data notice, 3D Buildings) wrap instead of
+   spreading over the scale bar: it sits 10 px in and is at most 100 px wide. */
+.maplibregl-ctrl-bottom-right {
+  max-width: calc(100% - 120px);
+}
+/* 3D: the pinned basemap credit sits on the same line as the ⓘ button
+   (MapLibre stacks corner controls with clear: both). */
+.maplibregl-ctrl-bottom-right .credits-pinned {
+  clear: none;
+  margin-right: 4px;
+}
+
+/* CORENET X card: motion only on state changes.
+   Rows that flip to pass after a Fix pop in 90 ms apart. The flash is green:
+   pass = green. */
+@keyframes cx-pop {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.15);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes cx-flash {
+  0% {
+    background: var(--color-green-50);
+  }
+  100% {
+    background: transparent;
+  }
+}
+@keyframes cx-rise {
+  from {
+    transform: translateY(4px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes cx-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+.cx-pop {
+  animation: cx-pop 0.28s ease-out both;
+}
+.cx-flash {
+  animation: cx-flash 0.9s ease-out both;
+}
+.cx-rise {
+  animation: cx-rise 0.22s ease-out both;
+}
+.cx-skel {
+  height: 12px;
+  border-radius: 4px;
+  background: linear-gradient(
+    90deg,
+    var(--color-slate-100),
+    var(--color-slate-200),
+    var(--color-slate-100)
+  );
+  background-size: 200% 100%;
+  animation: cx-shimmer 1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx-pop,
+  .cx-flash,
+  .cx-rise,
+  .cx-skel {
+    animation-duration: 1ms;
+    animation-delay: 0ms;
+  }
+}
+
+/* ---- Motion ---------------------------------------------------------
+   Subtle and only on change: 120–200 ms, ease-out in, ease-in out, ≤ 4 px.
+   Opacity / transform only, never the map. A unit test keeps every
+   duration ≤ 300 ms. */
+
+@keyframes motion-in {
+  from {
+    opacity: 0;
+    translate: var(--motion-x, 0) var(--motion-y, 0);
+    scale: var(--motion-scale, 1);
+  }
+}
+@keyframes motion-out {
+  to {
+    opacity: 0;
+    translate: var(--motion-x, 0) var(--motion-y, 0);
+    scale: var(--motion-scale, 1);
+  }
+}
+
+/* Something that just appeared (notice, log line, loading step). */
+.motion-fade-in {
+  animation: motion-in 160ms ease-out;
+}
+.motion-rise {
+  --motion-y: 4px;
+  animation: motion-in 200ms ease-out;
+}
+
+/* react-aria Popover / Tooltip: slide 4 px from the trigger side. No scale,
+   so the popover's measured size (placement, virtualised lists) is exact. */
+.motion-popover,
+.motion-tooltip {
+  &[data-placement="top"] {
+    --motion-y: 4px;
+  }
+  &[data-placement="bottom"] {
+    --motion-y: -4px;
+  }
+  &[data-placement="left"] {
+    --motion-x: 4px;
+  }
+  &[data-placement="right"] {
+    --motion-x: -4px;
+  }
+}
+.motion-popover[data-entering] {
+  animation: motion-in 160ms ease-out;
+}
+.motion-popover[data-exiting] {
+  animation: motion-out 120ms ease-in;
+}
+.motion-tooltip[data-entering] {
+  animation: motion-in 120ms ease-out;
+}
+.motion-tooltip[data-exiting] {
+  animation: motion-out 100ms ease-in;
+}
+
+/* react-aria ModalOverlay + Modal. */
+.motion-overlay[data-entering] {
+  animation: motion-in 180ms ease-out;
+}
+.motion-overlay[data-exiting] {
+  animation: motion-out 140ms ease-in;
+}
+.motion-modal {
+  --motion-y: 4px;
+  --motion-scale: 0.98;
+}
+.motion-modal[data-entering] {
+  animation: motion-in 180ms ease-out;
+}
+.motion-modal[data-exiting] {
+  animation: motion-out 140ms ease-in;
+}
+
+/* react-aria TabPanel that mounts on select: fade in. Not while inert, so a
+   quick switch never keeps the old panel on screen. */
+.motion-tab-panel[data-entering]:not([data-inert]) {
+  animation: motion-in 160ms ease-out;
+}
+
+/* react-aria DisclosurePanel in the sidebar: height from
+   --disclosure-panel-height (react-aria sets it), plus a fade. Only the
+   sidebar column reflows; the map does not move. */
+.motion-disclosure {
+  height: var(--disclosure-panel-height);
+  overflow: clip;
+  overflow-clip-margin: 4px;
+  transition:
+    height 180ms ease-out,
+    opacity 180ms ease-out;
+}
+.motion-disclosure[aria-hidden="true"] {
+  opacity: 0;
+  transition-duration: 150ms;
+  transition-timing-function: ease-in;
+}
+
+/* A DisclosurePanel whose size moves the map (Diagnostics): fade in only,
+   close at once. */
+.motion-disclosure-fade {
+  transition: opacity 160ms ease-out;
+}
+.motion-disclosure-fade[aria-hidden="true"] {
+  opacity: 0;
+  transition: none;
+}
+
+/* Theme switch: colours cross-fade, only while applyThemeClass
+   (src/lib/theme.ts) holds this class on <html> after a real flip. */
+@media (prefers-reduced-motion: no-preference) {
+  .theme-fade,
+  .theme-fade *,
+  .theme-fade *::before,
+  .theme-fade *::after {
+    transition-property:
+      color, background-color, border-color, outline-color,
+      text-decoration-color, fill, stroke, box-shadow,
+      rotate /* theme icon half-turn */ !important;
+    transition-duration: 150ms !important;
+    transition-timing-function: ease-out !important;
+    transition-delay: 0ms !important;
+  }
+}
+
+/* Reduced motion: everything instant. Animations still end (1 ms, once) so
+   react-aria's enter/exit bookkeeping finishes. Loading spinners keep
+   turning: they say "still working", not decoration. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+  .animate-spin {
+    animation-duration: 1s !important;
+    animation-iteration-count: infinite !important;
+  }
+}
+
+/* ---- Dark theme ---------------------------------------------------- */
+
+.dark {
+  color-scheme: dark;
+  /* Neutral dark grey, not navy: every slate shade takes Tailwind's
+     neutral value (theme.css) in dark. */
+  --color-slate-50: oklch(98.5% 0 0);
+  --color-slate-100: oklch(97% 0 0);
+  --color-slate-200: oklch(92.2% 0 0);
+  --color-slate-300: oklch(87% 0 0);
+  --color-slate-400: oklch(70.8% 0 0);
+  --color-slate-500: oklch(55.6% 0 0);
+  --color-slate-600: oklch(43.9% 0 0);
+  --color-slate-700: oklch(37.1% 0 0);
+  --color-slate-800: oklch(26.9% 0 0);
+  --color-slate-900: oklch(20.5% 0 0);
+  --color-slate-950: oklch(14.5% 0 0);
+}
+
+.dark .cx-skel {
+  background-image: linear-gradient(
+    90deg,
+    var(--color-slate-800),
+    var(--color-slate-700),
+    var(--color-slate-800)
+  );
+}
+@keyframes cx-flash-dark {
+  0% {
+    background: color-mix(in oklab, var(--color-green-950) 60%, transparent);
+  }
+  100% {
+    background: transparent;
+  }
+}
+.dark .cx-flash {
+  animation-name: cx-flash-dark;
+}
+
+/* MapLibre's own controls (zoom / compass / fullscreen, scale, attribution,
+   popups). Icons are dark SVG backgrounds: invert them, and turn the hue
+   back so the compass needle stays red. */
+.dark .maplibregl-ctrl-group {
+  background: var(--color-slate-900);
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 0.12);
+}
+.dark .maplibregl-ctrl-group button + button {
+  border-top-color: var(--color-slate-700);
+}
+.dark .maplibregl-ctrl button .maplibregl-ctrl-icon,
+.dark .maplibregl-ctrl-attrib-button {
+  filter: invert(1) hue-rotate(180deg);
+}
+@media (hover: hover) {
+  .dark .maplibregl-ctrl button:not(:disabled):hover {
+    background-color: rgb(255 255 255 / 0.08);
+  }
+}
+.dark .maplibregl-ctrl button:not(:disabled):active {
+  background-color: rgb(255 255 255 / 0.12);
+}
+.dark .maplibregl-ctrl-scale {
+  background-color: rgb(23 23 23 / 0.75);
+  border-color: var(--color-slate-300);
+  color: var(--color-slate-200);
+}
+.dark .maplibregl-ctrl.maplibregl-ctrl-attrib {
+  background-color: rgb(23 23 23 / 0.8);
+  color: var(--color-slate-300);
+}
+.dark .maplibregl-ctrl-attrib a {
+  color: var(--color-slate-200);
+}
+/* OneMap's logo must stay legible: a light pill behind it. */
+.dark .maplibregl-ctrl-attrib img {
+  background: white;
+  border-radius: 4px;
+}
+.dark .maplibregl-popup-content {
+  background: var(--color-slate-900);
+  color: var(--color-slate-100);
+}
+.dark .maplibregl-popup-close-button {
+  color: var(--color-slate-300);
+}
+.dark .maplibregl-popup-anchor-top .maplibregl-popup-tip,
+.dark .maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
+.dark .maplibregl-popup-anchor-top-right .maplibregl-popup-tip {
+  border-bottom-color: var(--color-slate-900);
+}
+.dark .maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
+.dark .maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
+.dark .maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip {
+  border-top-color: var(--color-slate-900);
+}
+.dark .maplibregl-popup-anchor-left .maplibregl-popup-tip {
+  border-right-color: var(--color-slate-900);
+}
+.dark .maplibregl-popup-anchor-right .maplibregl-popup-tip {
+  border-left-color: var(--color-slate-900);
+}
