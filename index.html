@@ -32,8 +32,13 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <meta name="theme-color" content="hsl(180, 0%, 100%)" />
 
-    <!-- Open Graph. og:url / og:image need the absolute site URL; add them
-         at publish time. -->
+    <!-- Open Graph (link previews). og:url / og:image need the absolute site
+         URL: the public GitHub Pages site. -->
+    <meta property="og:url" content="https://sg-bim-tools.github.io/ifc-georeferencer-sg/" />
+    <meta property="og:image" content="https://sg-bim-tools.github.io/ifc-georeferencer-sg/og-image.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="3D view of a demo building checked by IFC Georeferencer SG on the OneMap basemap" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="IFC Georeferencer SG" />
     <meta
@@ -47,7 +52,8 @@
     <meta property="og:locale" content="en_SG" />
 
     <!-- Twitter / X -->
-    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://sg-bim-tools.github.io/ifc-georeferencer-sg/og-image.jpg" />
     <meta
       name="twitter:title"
       content="IFC Georeferencer SG | CORENET X georeferencing check"
