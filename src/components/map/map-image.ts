@@ -8,11 +8,13 @@
  * (preserveDrawingBuffer off, the cheaper default). So the capture raises
  * the pixel ratio, waits until the map is idle, forces a redraw and copies
  * the canvas in the same task, before the browser clears it. The 3D model
- * (a custom layer) draws into the same frame. Then the ratio goes back.
+ * (a custom layer) draws into the same frame. Then the ratio goes back. The
+ * markers are HTML on top of the canvas: `marker-marks.ts` draws those.
  */
 
 import type { Map as MlMap } from "maplibre-gl";
 import type { ResolvedTheme } from "../../lib/theme";
+import { drawMarks, readMarks } from "./marker-marks";
 
 /** Wanted size of the image: 3× the map's CSS size. */
 const IMAGE_RATIO = 3;
@@ -196,7 +198,15 @@ export type CaptureMap = Pick<
   | "getCanvas"
   | "_overridePixelRatio"
   | "_maxCanvasSize"
->;
+> & { painter?: Pick<MlMap["painter"], "terrainFacilitator"> };
+
+/** Changing the pixel ratio empties MapLibre's terrain depth buffer without
+ *  redrawing it, which hides every label in 3D until the map moves. */
+function redrawTerrainDepth(map: CaptureMap): void {
+  if (map.painter) {
+    map.painter.terrainFacilitator.depthDirty = true;
+  }
+}
 
 /**
  * Renders the map at `ratio`, hands the canvas to `read` right after a
@@ -242,6 +252,7 @@ export async function captureMap<T>(
     // GPU's limit for this one frame.
     map._maxCanvasSize = [maxSize, maxSize];
     map.setPixelRatio(ratio);
+    redrawTerrainDepth(map);
     map.triggerRepaint();
     await idle;
     map.redraw();
@@ -254,6 +265,7 @@ export async function captureMap<T>(
       // say so; its type only says number).
       // eslint-disable-next-line @typescript-eslint/non-nullable-type-assertion-style
       map.setPixelRatio(ownRatio as number);
+      redrawTerrainDepth(map);
     }
   }
 }
@@ -356,6 +368,7 @@ function wrap(
 
 interface FooterInput {
   map: HTMLCanvasElement;
+  marks: ReturnType<typeof readMarks>;
   /** Image pixels per CSS pixel. */
   ratio: number;
   metresPerPx: number;
@@ -367,8 +380,9 @@ interface FooterInput {
 }
 
 /** The map image with the footer strip below it, as a PNG. */
-function composeImage({
+async function composeImage({
   map,
+  marks,
   ratio: u,
   metresPerPx,
   bearing,
@@ -412,10 +426,10 @@ function composeImage({
   canvas.width = width;
   canvas.height = map.height + footerHeight;
 
-  // Background first: the map can be see-through (X-ray).
   context.fillStyle = colours.background;
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.drawImage(map, 0, 0);
+  await drawMarks(context, marks, u, map);
   context.fillStyle = colours.rule;
   context.fillRect(0, map.height, width, Math.max(1, Math.round(u)));
 
@@ -529,9 +543,13 @@ export async function renderMapImage(
     credits.flatMap((c) => (c.logo ? [c.logo] : [])),
     loadImage,
   );
-  const image = await captureMap(map, ratio, maxSize, copyCanvas);
+  const { image, marks } = await captureMap(map, ratio, maxSize, (frame) => ({
+    image: copyCanvas(frame),
+    marks: readMarks(map),
+  }));
   return composeImage({
     map: image,
+    marks,
     ratio: image.width / cssWidth,
     metresPerPx: metresPerPixel(map.getCenter().lat, map.getZoom()),
     bearing: map.getBearing(),

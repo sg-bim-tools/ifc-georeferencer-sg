@@ -53,7 +53,7 @@ export function useThreeDLayer(
   const threeDRef = useRef<ThreeDLayer | null>(null);
   const meshOriginRef = useRef<MeshOrigin | null>(null);
   // Cache meshes so toggling back to 3D doesn't re-fetch. The ref resets
-  // naturally when Workspace remounts on file change (key={filename}).
+  // naturally when Workspace remounts on file change (key={loadCount}).
   const meshCacheRef = useRef<Promise<Meshes> | null>(null);
   // Read by `setup` for the layer's *initial* visibility / transparency,
   // written by the toggle effects below so a flip during in-flight mesh
@@ -198,7 +198,14 @@ async function setup(
   const promise = cached ?? getIfc().extractMeshes();
   context.meshCacheRef.current = promise;
 
-  const meshes = await promise;
+  let meshes: Meshes;
+  try {
+    meshes = await promise;
+  } catch (error) {
+    // Don't keep the failure: the next switch to 3D tries again.
+    context.meshCacheRef.current = null;
+    throw error;
+  }
 
   if (context.isCancelled()) {
     return;
@@ -229,13 +236,25 @@ async function setup(
     return;
   }
 
-  applyAnchor(
-    context.threeDRef.current,
-    context.parameters,
-    context.activeCrs,
-    map,
-    meshOrigin,
-    isInitialPlacement,
-    context.heightInModel,
-  );
+  const layer = context.threeDRef.current;
+  const anchorLayer = (flyCamera: boolean) => {
+    applyAnchor(
+      layer,
+      context.parameters,
+      context.activeCrs,
+      map,
+      meshOrigin,
+      flyCamera,
+      context.heightInModel,
+    );
+  };
+  anchorLayer(isInitialPlacement);
+  if (context.parameters.height === 0 && !context.heightInModel) {
+    // Placed on the terrain, which reads 0 m until its tiles are in.
+    void map.once("idle", () => {
+      if (!context.isCancelled()) {
+        anchorLayer(false);
+      }
+    });
+  }
 }

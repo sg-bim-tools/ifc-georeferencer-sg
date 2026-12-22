@@ -1,3 +1,4 @@
+// Modified from IFC Georeferencer by Bedrock.engineer (Apache-2.0) for IFC Georeferencer SG, 2026. See NOTICE.
 import { useState } from "react";
 import { type CrsDef } from "#modules/crs";
 import type { HelmertParams } from "#modules/helmert/solve";
@@ -36,37 +37,60 @@ export function useTargetCrs({
   const activeCrs: CrsDef | null =
     crsState.kind === "ready" ? crsState.def : null;
 
+  // The anchor's CRS while the typed code can't be found: its E/N still
+  // belong to that one, so the next good code reprojects from it.
+  const [strandedEpsg, setStrandedEpsg] = useState<number | null>(null);
+
+  // Counts refused codes: the field restarts from the code that stays.
+  const [refusals, setRefusals] = useState(0);
+
   async function changeEpsg(nextCode: string) {
     const nextEpsg = Number.parseInt(nextCode, 10);
+    const previousEpsg = activeCrs?.code ?? strandedEpsg;
     if (
       !currentParams ||
-      !activeCrs ||
+      previousEpsg === null ||
       !Number.isFinite(nextEpsg) ||
-      nextEpsg === activeCrs.code
+      nextEpsg === previousEpsg
     ) {
       setEpsgCode(nextCode);
       return;
     }
 
-    const previousEpsg = activeCrs.code;
     const result = await reprojectAnchorOnCrsChange({
       parameters: currentParams,
       previousEpsg,
       nextEpsg,
     });
+    if (result.isErr() && result.error.kind === "outside-new-crs") {
+      setRefusals((previous) => previous + 1);
+      onError(
+        `EPSG:${nextEpsg} doesn't cover this position, so EPSG:${previousEpsg} stays.`,
+      );
+      return;
+    }
     setEpsgCode(nextCode);
 
     if (result.isErr()) {
       const { error } = result;
-      const detail =
-        error.kind === "lookup-failed"
-          ? `CRS lookup failed (${error.cause.kind})`
-          : String(error.cause);
-      onError(
-        `Re-projection from EPSG:${previousEpsg} to EPSG:${nextEpsg} failed: ${detail}`,
-      );
+      if (error.kind === "lookup-failed") {
+        // The CRS card already says so; keep the model open.
+        setStrandedEpsg(previousEpsg);
+        emitLog({
+          level: "warn",
+          message: `EPSG:${nextEpsg} lookup failed (${error.cause.kind}): the anchor stays in EPSG:${previousEpsg}`,
+        });
+        return;
+      }
+      // The old CRS was the wrong one for these E/N: keep the numbers.
+      setStrandedEpsg(null);
+      emitLog({
+        level: "warn",
+        message: `E/N aren't valid in EPSG:${previousEpsg}: kept unchanged for EPSG:${nextEpsg}`,
+      });
       return;
     }
+    setStrandedEpsg(null);
     onReproject(result.value);
     emitLog({
       message: `Re-projected anchor from EPSG:${previousEpsg} to EPSG:${nextEpsg}`,
@@ -80,8 +104,9 @@ export function useTargetCrs({
    * we're about to apply.
    */
   function replaceEpsg(nextCode: string) {
+    setStrandedEpsg(null);
     setEpsgCode(nextCode);
   }
 
-  return { epsgCode, crsState, activeCrs, changeEpsg, replaceEpsg };
+  return { epsgCode, crsState, activeCrs, refusals, changeEpsg, replaceEpsg };
 }

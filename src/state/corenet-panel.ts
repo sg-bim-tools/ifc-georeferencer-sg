@@ -78,10 +78,9 @@ export function deriveSaveStripMode(arguments_: {
 export function deriveNoOffsetAdvice(
   check: CorenetCheckResult,
   plan: PlanOutcome,
+  siteHasMapCoordinates = false,
 ): "place-first" | "re-export" | null {
-  const siteInSg = check.checks.some(
-    (row) => row.id === "site-in-sg" && row.pass,
-  );
+  const siteInSg = isSiteInSg(check);
   // A plan that moves no placement (at most renames the CRS) leaves the
   // site where it is, so it gets the same advice as a zero conversion.
   const nothingToMove = plan.ok
@@ -90,7 +89,14 @@ export function deriveNoOffsetAdvice(
   if (!nothingToMove) {
     return null;
   }
-  return check.boundaryInSg && !siteInSg ? "re-export" : "place-first";
+  return (check.boundaryInSg || siteHasMapCoordinates) && !siteInSg
+    ? "re-export"
+    : "place-first";
+}
+
+/** The IfcSite placement passes the "Site lands in Singapore" check. */
+export function isSiteInSg(check: CorenetCheckResult): boolean {
+  return check.checks.some((row) => row.id === "site-in-sg" && row.pass);
 }
 
 /**
@@ -116,6 +122,7 @@ export function predictChecksAfterFix(
 
 export type CorenetBadge =
   | { kind: "checking" }
+  | { kind: "check-failed" }
   | { kind: "reload" }
   | { kind: "na" }
   | { kind: "pass" }
@@ -124,12 +131,13 @@ export type CorenetBadge =
 export function deriveBadge(
   check: CorenetCheckResult | null,
   fixState: FixState,
+  checkFailed = false,
 ): CorenetBadge {
   if (fixState === "must-reload") {
     return { kind: "reload" };
   }
   if (check === null) {
-    return { kind: "checking" };
+    return { kind: checkFailed ? "check-failed" : "checking" };
   }
   if (check.status === "na") {
     return { kind: "na" };

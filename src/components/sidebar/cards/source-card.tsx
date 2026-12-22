@@ -6,7 +6,6 @@ import type { IfcMetadata, RawProjectedCrs } from "#modules/ifc/worker";
 import { lengthUnitNameForMetres, unitToMetres } from "#modules/units/convert";
 import { describeIfcUnit } from "#modules/units/format";
 import { Button } from "../../input/button";
-import { LINK } from "../../ui-classes";
 import { Card } from "../card";
 import { GeometricContextSection } from "./source-card/geometric-context-section";
 import { MapConversionSection } from "./source-card/map-conversion-section";
@@ -43,26 +42,11 @@ interface SourceCardProps {
    * leave the existing IfcMapConversion alone. Mutually exclusive with
    * `bakedProjectedOrigin`. */
   doubleBakedOrigin: XYZ | null;
-  /**
-   * True when a target CRS is selected. The "Move offset to
-   * IfcMapConversion" action needs a CRS to be meaningful (the offset is
-   * interpreted in CRS units on write), so the button is disabled until
-   * the user picks one.
-   */
-  hasActiveCrs: boolean;
-  /**
-   * True while either baked-origin repair handler is running. Shared
-   * pending flag — at most one of the two notices is visible at a time
-   * (the underlying detectors are mutually exclusive), so collisions
-   * aren't possible.
-   */
-  isRepairingBakedOrigin: boolean;
-  /** Adopt the baked offset as the IfcMapConversion anchor. The
-   *  click handler zeros the site placement in the worker immediately,
-   *  refreshes metadata, and dispatches the anchor — so the notice
-   *  itself naturally disappears on the next render (bakedProjectedOrigin
-   *  detector returns null on the refreshed metadata). */
-  onAdoptBakedOrigin: () => void;
+  /** The IfcSite placement passes the CORENET X "lands in Singapore" check
+   *  (null: not checked yet). */
+  siteInSg: boolean | null;
+  /** True while `onClearSitePlacement` runs. */
+  isClearingSitePlacement: boolean;
   /** Zero IfcSite.ObjectPlacement.RelativePlacement.Location without
    *  touching IfcMapConversion. Used by the double-baked notice — the
    *  existing IfcMapConversion is already correct on its own, the IfcSite
@@ -85,9 +69,8 @@ export function SourceCard({
   activeCrsCode,
   bakedProjectedOrigin,
   doubleBakedOrigin,
-  hasActiveCrs,
-  isRepairingBakedOrigin,
-  onAdoptBakedOrigin,
+  siteInSg,
+  isClearingSitePlacement,
   onClearSitePlacement,
   onZoomToSite,
   canDownloadSidecar,
@@ -163,16 +146,14 @@ export function SourceCard({
       {bakedProjectedOrigin && (
         <BakedProjectedOriginNotice
           origin={bakedProjectedOrigin}
-          hasActiveCrs={hasActiveCrs}
-          isPending={isRepairingBakedOrigin}
-          onAdopt={onAdoptBakedOrigin}
+          siteInSg={siteInSg}
         />
       )}
 
       {doubleBakedOrigin && (
         <DoubleBakedOriginNotice
           origin={doubleBakedOrigin}
-          isPending={isRepairingBakedOrigin}
+          isPending={isClearingSitePlacement}
           onClear={onClearSitePlacement}
         />
       )}
@@ -344,7 +325,7 @@ interface DoubleBakedOriginNoticeProps {
  *  geometry outside the active CRS. The fix is non-destructive: just
  *  zero the IfcSite placement, leave the existing IfcMapConversion as
  *  the sole carrier. No CRS needed for this action (the IfcMapConversion
- *  is already authored), hence no `hasActiveCrs` gate. */
+ *  is already authored). */
 function DoubleBakedOriginNotice({
   origin,
   isPending,
@@ -375,62 +356,25 @@ function DoubleBakedOriginNotice({
   );
 }
 
-interface BakedProjectedOriginNoticeProps {
-  origin: XYZ;
-  hasActiveCrs: boolean;
-  isPending: boolean;
-  onAdopt: () => void;
-}
-
 function BakedProjectedOriginNotice({
   origin,
-  hasActiveCrs,
-  isPending,
-  onAdopt,
-}: BakedProjectedOriginNoticeProps) {
+  siteInSg,
+}: {
+  origin: XYZ;
+  siteInSg: boolean | null;
+}) {
   return (
-    <div className="space-y-2 border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-      <p>
-        <code>IfcSite.ObjectPlacement</code> carries{" "}
-        <code>
-          ({origin.x.toFixed(2)}, {origin.y.toFixed(2)}, {origin.z.toFixed(2)})
-          m
-        </code>{" "}
-        that looks like projected coordinates baked into the placement. Per the{" "}
-        <a
-          href="https://standards.buildingsmart.org/IFC/RELEASE/IFC4/ADD2_TC1/HTML/schema/ifcrepresentationresource/lexical/ifcmapconversion.htm"
-          className={LINK}
-          target="_blank"
-          rel="noreferrer"
-        >
-          IFC4 spec
-        </a>{" "}
-        this offset belongs in <code>IfcMapConversion</code> — the entity that
-        transforms the local engineering coordinate system into the map
-        coordinate reference system.
-      </p>
-      <div className="space-y-1">
-        <Button
-          variant="secondary"
-          size="sm"
-          isDisabled={!hasActiveCrs}
-          isPending={isPending}
-          onPress={onAdopt}
-        >
-          {isPending ? "Moving offset…" : "Move offset to IfcMapConversion"}
-        </Button>
-        {!hasActiveCrs && (
-          <p className="text-amber-800 dark:text-amber-200">
-            Pick a target CRS first — the offset is interpreted in CRS units on
-            write.
-          </p>
-        )}
-        <p className="text-amber-800 dark:text-amber-200">
-          Rotation in the placement (if any) stays where it is. Verify
-          orientation in the rotation card after.
-        </p>
-      </div>
-    </div>
+    <p className="border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+      <code>IfcSite.ObjectPlacement</code> carries{" "}
+      <code>
+        ({origin.x.toFixed(2)}, {origin.y.toFixed(2)}, {origin.z.toFixed(2)}) m
+      </code>{" "}
+      {siteInSg === true &&
+        "in Singapore. CORENET X reads the position from here, so it stays."}
+      {siteInSg === false &&
+        "that looks like map coordinates, but not in Singapore. Re-export the model with SVY21 shared coordinates."}
+      {siteInSg === null && "that looks like map coordinates."}
+    </p>
   );
 }
 

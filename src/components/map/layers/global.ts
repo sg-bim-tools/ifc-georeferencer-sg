@@ -1,7 +1,7 @@
 // Modified from IFC Georeferencer by Bedrock.engineer (Apache-2.0) for IFC Georeferencer SG, 2026. See NOTICE.
 /**
- * Global (non-country) basemaps + terrain. OSM tiles are a fallback
- * basemap for anywhere outside OneMap coverage; Mapterhorn is the
+ * Global (non-country) basemaps + terrain. OSM and OpenTopoMap are
+ * alternatives to OneMap; Mapterhorn is the
  * global Terrarium-encoded DEM driving terrain drape + elevation queries.
  */
 

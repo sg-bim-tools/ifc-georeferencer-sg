@@ -47,9 +47,9 @@ export interface IfcFacade {
   extractSpaces(): Promise<Array<SpaceExtract>>;
   /**
    * Write IfcMapConversion + IfcProjectedCRS into the open model. When
-   * `siteReference` is provided, IfcSite.RefLatitude/RefLongitude/
-   * RefElevation are overwritten to match, keeping the two georef
-   * mechanisms in sync per the Geonovum/bSI AU guidance. `verticalDatum`
+   * `siteReference` is provided, IfcSite.RefLatitude/RefLongitude are
+   * overwritten to match (RefElevation is left alone), keeping the two
+   * georef mechanisms in sync per the Geonovum/bSI AU guidance. `verticalDatum`
    * is written into IfcProjectedCRS.VerticalDatum (or the equivalent
    * ePset property in IFC2X3); pass null to leave it unset.
    *
@@ -69,10 +69,8 @@ export interface IfcFacade {
   ): Promise<void>;
   /**
    * Overwrite `IfcSite.ObjectPlacement.RelativePlacement.Location.
-   * Coordinates` to `(0, 0, 0)`. Use when an exporter baked projected
-   * coordinates into the site placement: pair with `writeMapConversion`
-   * whose translation equals the original baked offset to preserve world
-   * positions while moving the offset into the spec-correct entity.
+   * Coordinates` to `(0, 0, 0)`. Use when IfcMapConversion carries the
+   * same offset as the site placement, so the model lands twice as far.
    * Leaves placement rotation (Axis/RefDirection) untouched.
    */
   zeroSitePlacementLocation(): Promise<void>;
@@ -103,6 +101,4 @@ export interface IfcFacade {
    * the whole output in JS heap on either side of the worker boundary.
    */
   save(): Promise<Blob>;
-  /** Close the current model and free resources. */
-  close(): Promise<void>;
 }

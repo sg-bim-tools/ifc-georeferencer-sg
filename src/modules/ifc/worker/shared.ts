@@ -84,13 +84,13 @@ export function decimalToDms(
   decimal: number,
 ): [number, number, number, number] {
   const sign = decimal < 0 ? -1 : 1;
-  const abs = Math.abs(decimal);
-  const degrees = Math.floor(abs);
-  const minutesFloat = (abs - degrees) * 60;
-  const minutes = Math.floor(minutesFloat);
-  const secondsFloat = (minutesFloat - minutes) * 60;
-  const seconds = Math.floor(secondsFloat);
-  const microseconds = Math.round((secondsFloat - seconds) * 1e6);
+  // Round once, then split: no part can round up past its limit.
+  const total = Math.round(Math.abs(decimal) * 3600 * 1e6);
+  const microseconds = total % 1e6;
+  const totalSeconds = Math.floor(total / 1e6);
+  const seconds = totalSeconds % 60;
+  const minutes = Math.floor(totalSeconds / 60) % 60;
+  const degrees = Math.floor(totalSeconds / 3600);
   return [sign * degrees, sign * minutes, sign * seconds, sign * microseconds];
 }
 

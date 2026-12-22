@@ -11,7 +11,7 @@ import { deriveCrsViewTarget, type CrsDef } from "#modules/crs";
  *
  * Once the user has an anchor (picked, solved, or from file) the
  * footprint/anchor hooks own the camera; this hook bails out in that case so
- * it never fights them. Each CRS code zooms at most once per mount.
+ * it never fights them. It zooms once per change of CRS code.
  */
 export function useCrsAutoZoom(
   mapRef: RefObject<MlMap | null>,

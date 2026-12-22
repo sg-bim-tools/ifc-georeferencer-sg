@@ -18,9 +18,11 @@ import {
   IFCREAL,
   IFCRIGIDOPERATION,
   IFCSIUNIT,
+  IFCTEXT,
 } from "web-ifc";
 import type { HelmertParams } from "#modules/helmert/solve";
 import { emitLog } from "#lib/log";
+import { parseEpsgCode } from "#modules/crs/parse";
 import {
   buildHelmertFromFields,
   expressIDOf,
@@ -67,7 +69,7 @@ export function readGeorefIfc4(
   // GetLineIDsWithType returns 0 entries on pre-4.3 schemas, so this read
   // is safe to attempt unconditionally. The result feeds two paths: raw
   // display (always), and fallback driver when MapConversion is absent
-  // or placeholder (handled below).
+  // (handled below).
   const rigidOpResult = readRigidOperationIfc4(
     ifcAPI,
     modelID,
@@ -81,12 +83,12 @@ export function readGeorefIfc4(
   // scaling). We dispatch on the entity's type tag below.
   const ids = ifcAPI.GetLineIDsWithType(modelID, IFCMAPCONVERSION, true);
   // web-ifc 0.0.77 leaves stale entries in the type index after
-  // DeleteLine + WriteLine of a fresh entity (the "repair baked
-  // placement" flow runs both in the same model session). Iterate
+  // DeleteLine + WriteLine of a fresh entity (a save, then a read, in
+  // the same model session). Iterate
   // until we find a line GetLine can actually resolve; the deleted
   // entries return undefined.
   const mc = firstResolvableLine(ifcAPI, modelID, ids, /* flatten */ true);
-  
+
   if (!mc) {
     // No MapConversion. If we have a usable RigidOp-derived georef, it
     // drives the anchor; otherwise return the absent shape. Either way
@@ -194,7 +196,7 @@ export function readGeorefIfc4(
     emitLog({
       level: "warn",
       source: "worker",
-      message: `IfcMapConversionScaled has FactorX (${factorX}) ≠ FactorY (${factorY}) — non-conformal projection or unusual workflow. Using FactorX for both axes; the asymmetry will not survive a save through this tool.`,
+      message: `IfcMapConversionScaled has FactorX (${factorX}) ≠ FactorY (${factorY}) — non-conformal projection or unusual workflow. Both are kept as they are.`,
     });
   }
 
@@ -451,8 +453,8 @@ function optionalNumber(v: unknown, fallback: number): number {
 
 /**
  * Hand-constructs IfcProjectedCRS + IfcMapConversion for IFC4 schemas and
- * attaches them to the first IfcGeometricRepresentationContext (which acts
- * as the SourceCRS, per the IFC4 IfcCoordinateReferenceSystemSelect rule).
+ * attaches them to an IfcGeometricRepresentationContext (the SourceCRS, per
+ * the IFC4 IfcCoordinateReferenceSystemSelect rule; `findSourceContextID`).
  *
  * Mirrors `set_mapconversion_crs_ifc4` in georeference_ifc/main.py.
  *
@@ -602,13 +604,6 @@ export function writeGeorefIfc4Rigid(
   epsgCode: number,
   verticalDatum: string | null,
   parameters: HelmertParams,
-  // Signature parity with the other two IFC4 writers; the dispatcher routes
-  // here only when params are at identity rotation/scale, so this writer
-  // ignores `rotation` (no XAxis pair on RigidOp). ifcMetresPerUnit is still
-  // used: FirstCoordinate/SecondCoordinate/Height go through the same
-  // MapUnit boundary as MapConversion's E/N/H — same convention authoring
-  // tools use, same path through `lengthTripleInMapUnit`.
-  _ifcMetresPerUnit: number,
 ): void {
   const setup = setupIfc4GeorefWrite(
     ifcAPI,
@@ -687,8 +682,8 @@ interface Ifc4WriteSetup {
 
 /**
  * Shared prelude for writeGeorefIfc4 / writeGeorefIfc4Scaled: snapshot the
- * file's MapUnit, delete existing georef entities, locate the source
- * IfcGeometricRepresentationContext, build the new IfcProjectedCRS, and
+ * file's MapUnit and CRS details, locate the source
+ * IfcGeometricRepresentationContext, delete existing georef entities, build the new IfcProjectedCRS, and
  * resolve the axis pair from the rotation. The two writers differ only in
  * the MapConversion entity they build with this setup — that logic stays
  * in each writer so the entity shape (positional CreateIfcEntity args,
@@ -704,24 +699,27 @@ function setupIfc4GeorefWrite(
   verticalDatum: string | null,
   rotation: number,
 ): Ifc4WriteSetup {
-  // Snapshot the file's MapUnit *before* removeExistingGeorefIfc4 deletes
-  // the IfcProjectedCRS that referenced it. The entity itself (an
-  // IfcSIUnit or IfcConversionBasedUnit, typically shared with
-  // IfcUnitAssignment) is not cascade-deleted; we re-reference it on the
-  // new IfcProjectedCRS by handle.
-  const preservedMapUnit = findPreservableMapUnit(ifcAPI, modelID);
-  removeExistingGeorefIfc4(ifcAPI, modelID);
+  // Read everything worth keeping *before* removeExistingGeorefIfc4 deletes
+  // the entities that hold it.
+  const operation = findExistingOperation(ifcAPI, modelID);
+  const oldCrs =
+    operation?.TargetCRS ?? findUnusedCrs(ifcAPI, modelID, epsgCode);
+  const preservedMapUnit = readPreservableMapUnit(oldCrs);
+  // The descriptive attributes stay true only while the CRS stays the same.
+  const kept =
+    parseEpsgCode(optionalString(oldCrs?.Name)) === epsgCode ? oldCrs : null;
+  const keptText = (value: unknown, type: number): unknown => {
+    const text = optionalString(value);
+    return text === null ? null : ifcAPI.CreateIfcType(modelID, type, text);
+  };
 
-  const contextIds = ifcAPI.GetLineIDsWithType(
+  // Before anything is deleted: this can throw.
+  const sourceContextID = findSourceContextID(
+    ifcAPI,
     modelID,
-    IFCGEOMETRICREPRESENTATIONCONTEXT,
+    operation?.SourceCRS,
   );
-  if (contextIds.size() === 0) {
-    const message = "No IfcGeometricRepresentationContext found in model";
-    emitLog({ level: "error", source: "worker", message });
-    throw new Error(message);
-  }
-  const sourceContextID = contextIds.get(0);
+  removeExistingGeorefIfc4(ifcAPI, modelID);
 
   const verticalDatumValue =
     verticalDatum && verticalDatum.length > 0
@@ -740,11 +738,11 @@ function setupIfc4GeorefWrite(
     modelID,
     IFCPROJECTEDCRS,
     ifcAPI.CreateIfcType(modelID, IFCLABEL, `EPSG:${epsgCode}`),
-    null,
-    null,
+    keptText(kept?.Description, IFCTEXT),
+    keptText(kept?.GeodeticDatum, IFCIDENTIFIER),
     verticalDatumValue,
-    null,
-    null,
+    keptText(kept?.MapProjection, IFCIDENTIFIER),
+    keptText(kept?.MapZone, IFCIDENTIFIER),
     mapUnitRef,
   );
 
@@ -789,46 +787,58 @@ function removeExistingGeorefIfc4(ifcAPI: IfcAPI, modelID: number): void {
   }
 }
 
+const isModelContext = (context: any): boolean =>
+  optionalString(context?.ContextType)?.toUpperCase() === "MODEL";
+
 /**
- * Locate the file's existing IfcProjectedCRS.MapUnit so the writer can
- * re-reference it on the new IfcProjectedCRS — preserving the author's
- * stated unit across a save round-trip instead of rewriting it to METRE.
- *
- * Returns null when (a) the file has no IfcMapConversion, (b) the
- * MapConversion's TargetCRS has no MapUnit set, or (c) the MapUnit's
- * Prefix+Name combination isn't in our conversion table. In all three
- * cases the writer falls back to constructing a fresh IfcSIUnit METRE,
- * matching the pre-fix behaviour. We refuse to preserve an unrecognised
- * MapUnit because we'd have no way to convert the canonical-metres
- * HelmertParams to its on-disk values.
- *
- * Call this *before* removeExistingGeorefIfc4 — that helper deletes the
- * IfcMapConversion we're reading. The MapUnit entity itself (an
- * IfcSIUnit or IfcConversionBasedUnit, typically shared with
- * IfcUnitAssignment) is not cascade-deleted, so the returned expressID
- * stays valid after the remove.
+ * The context the new operation attaches to: the 'Model' one the file's own
+ * operation used, else the first 'Model' one (a file can list 'Plan' first),
+ * else the first. Every IFC4 model must carry at least one.
  */
-function findPreservableMapUnit(
+function findSourceContextID(
   ifcAPI: IfcAPI,
   modelID: number,
-): { expressID: number; metresPerUnit: number } | null {
-  // Prefer the MapConversion's TargetCRS (the common case). Fall back to
-  // IfcRigidOperation's TargetCRS for RigidOp-only files (IFC 4.3) — the
-  // entity sits under the same IfcCoordinateOperation umbrella and points
-  // at the same IfcProjectedCRS shape, so the MapUnit handle is equally
-  // valid to preserve. GetLineIDsWithType returns 0 entries on pre-4.3
-  // schemas, so the RigidOp branch is a safe no-op on older files.
-  const target =
-    findFirstTargetCrs(
-      ifcAPI,
-      modelID,
-      IFCMAPCONVERSION,
-      /* inherited */ true,
-    ) ?? findFirstTargetCrs(ifcAPI, modelID, IFCRIGIDOPERATION, false);
-  const mapUnit = target?.MapUnit;
-  if (!mapUnit) {
-    return null;
+  oldSource: any,
+): number {
+  const oldID = expressIDOf(oldSource);
+  if (
+    oldID !== null &&
+    oldSource.type === IFCGEOMETRICREPRESENTATIONCONTEXT &&
+    isModelContext(oldSource)
+  ) {
+    return oldID;
   }
+  const ids = ifcAPI.GetLineIDsWithType(
+    modelID,
+    IFCGEOMETRICREPRESENTATIONCONTEXT,
+  );
+  if (ids.size() === 0) {
+    const message = "No IfcGeometricRepresentationContext found in model";
+    emitLog({ level: "error", source: "worker", message });
+    throw new Error(message);
+  }
+  for (let index = 0; index < ids.size(); index++) {
+    if (isModelContext(ifcAPI.GetLine(modelID, ids.get(index), false))) {
+      return ids.get(index);
+    }
+  }
+  return ids.get(0);
+}
+
+/**
+ * The MapUnit of the file's existing IfcProjectedCRS (flattened), so the
+ * writer can re-reference it on the new one: the author's stated unit
+ * survives a save instead of turning into METRE.
+ *
+ * Null when MapUnit is unset or its Prefix+Name isn't in our conversion table
+ * (we couldn't convert the canonical-metres HelmertParams to its on-disk
+ * values); the writer then makes a fresh IfcSIUnit METRE. The unit entity
+ * itself is not deleted with the IfcProjectedCRS, so its ID stays valid.
+ */
+function readPreservableMapUnit(
+  crs: any,
+): { expressID: number; metresPerUnit: number } | null {
+  const mapUnit = crs?.MapUnit;
   const expressID = expressIDOf(mapUnit);
   if (expressID === null) {
     return null;
@@ -839,27 +849,38 @@ function findPreservableMapUnit(
     return null;
   }
   const metresPerUnit = nameToMetresPerUnit(prefix, name);
-  if (metresPerUnit == null) {
-    return null;
-  }
-  return { expressID, metresPerUnit };
+  return metresPerUnit == null ? null : { expressID, metresPerUnit };
 }
 
-/**
- * First-resolvable TargetCRS of the given IfcCoordinateOperation subtype.
- * Returns null when no entity exists or the entity carries no TargetCRS.
- * Shared by `findPreservableMapUnit` so both MapConversion and RigidOp
- * paths use the same flatten-and-extract logic.
- */
-function findFirstTargetCrs(
-  ifcAPI: IfcAPI,
-  modelID: number,
-  typeId: number,
-  includeInherited: boolean,
-): any {
-  const ids = ifcAPI.GetLineIDsWithType(modelID, typeId, includeInherited);
-  const op = firstResolvableLine(ifcAPI, modelID, ids, /* flatten */ true);
-  return op?.TargetCRS ?? null;
+/** With no operation: the IfcProjectedCRS that names `epsgCode`, else the first. */
+function findUnusedCrs(ifcAPI: IfcAPI, modelID: number, epsgCode: number): any {
+  const ids = ifcAPI.GetLineIDsWithType(modelID, IFCPROJECTEDCRS);
+  for (let index = 0; index < ids.size(); index++) {
+    const crs = ifcAPI.GetLine(modelID, ids.get(index), true);
+    if (parseEpsgCode(optionalString(crs?.Name)) === epsgCode) {
+      return crs;
+    }
+  }
+  return firstResolvableLine(ifcAPI, modelID, ids, /* flatten */ true);
+}
+
+/** The file's IfcMapConversion (Scaled included), else its IFC4.3
+ *  IfcRigidOperation, flattened; null when it has neither. */
+function findExistingOperation(ifcAPI: IfcAPI, modelID: number): any {
+  return (
+    firstResolvableLine(
+      ifcAPI,
+      modelID,
+      ifcAPI.GetLineIDsWithType(modelID, IFCMAPCONVERSION, true),
+      /* flatten */ true,
+    ) ??
+    firstResolvableLine(
+      ifcAPI,
+      modelID,
+      ifcAPI.GetLineIDsWithType(modelID, IFCRIGIDOPERATION),
+      /* flatten */ true,
+    )
+  );
 }
 
 /**
@@ -902,7 +923,7 @@ function resolveMapUnitForWrite(
  * IDs survive, but `GetLine` returns undefined for them. Naive
  * `ids.get(0)` followed by `.TargetCRS` then crashes with "Cannot read
  * properties of undefined (reading 'TargetCRS')". Same workaround for
- * write-then-read flows (baked-origin repair) and read paths in
+ * write-then-read flows and read paths in
  * general — cheap and safe everywhere.
  */
 function firstResolvableLine(

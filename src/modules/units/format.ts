@@ -1,3 +1,4 @@
+// Modified from IFC Georeferencer by Bedrock.engineer (Apache-2.0) for IFC Georeferencer SG, 2026. See NOTICE.
 import { type CrsDef } from "#modules/crs/types";
 import { LENGTH_UNITS, unitToMetres, type UnitDescriptor } from "./convert";
 
@@ -46,22 +47,30 @@ export function describeCrsUnit(crs: CrsDef | null): UnitDescriptor {
   return { label: `${crs.metresPerUnit} m`, short: "u", intl: null };
 }
 
+const formats = new Map<string | null, Intl.NumberFormatOptions>();
+
 /**
  * Build `Intl.NumberFormatOptions` for a unit descriptor's `intl` id.
  * When the unit isn't Intl-renderable (US survey foot before the alias,
  * nautical mile, custom unknown unit), the field falls back to plain
  * decimal — column header / label still names the unit. Shared between
- * the anchor and survey-points cards so they format identically.
+ * the anchor and survey-points cards so they format identically. The same
+ * object each time: a new one makes react-aria drop text being typed.
  */
 export function numberFieldFormatForIntl(
   intlUnit: string | null,
 ): Intl.NumberFormatOptions {
-  return intlUnit
-    ? {
-        style: "unit",
-        unit: intlUnit,
-        unitDisplay: "short",
-        maximumFractionDigits: 3,
-      }
-    : { maximumFractionDigits: 3 };
+  let format = formats.get(intlUnit);
+  if (!format) {
+    format = intlUnit
+      ? {
+          style: "unit",
+          unit: intlUnit,
+          unitDisplay: "short",
+          maximumFractionDigits: 3,
+        }
+      : { maximumFractionDigits: 3 };
+    formats.set(intlUnit, format);
+  }
+  return format;
 }

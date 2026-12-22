@@ -34,18 +34,57 @@ export interface MeshExtract {
   ifcClass: number;
 }
 
+/** Above this many vertices, building twice beats holding the meshes. */
+const KEEP_MAX_VERTICES = 2_000_000;
+
+/** Meshes the ground-floor hull already built, for the 3D view to reuse. */
+let kept: { modelID: number; meshes: Array<MeshExtract> } | null = null;
+
+/** Collects the meshes of a full `streamPlacedGeometries` pass. */
+export function meshKeeper(modelID: number): {
+  add: (placed: PlacedGeometry) => void;
+  done: () => void;
+} {
+  let vertices = 0;
+  let meshes: Array<MeshExtract> = [];
+  return {
+    add(placed) {
+      vertices += placed.vertices.length / 6;
+      if (vertices <= KEEP_MAX_VERTICES) {
+        emitMesh(placed, meshes);
+      } else {
+        meshes = [];
+      }
+    },
+    done() {
+      if (vertices <= KEEP_MAX_VERTICES) {
+        kept = { modelID, meshes };
+      }
+    },
+  };
+}
+
+/** Call when the open model's placements change, or it closes. */
+export function dropKeptMeshes(): void {
+  kept = null;
+}
+
 export async function extractMeshes(
   modelID: number,
 ): Promise<Array<MeshExtract>> {
-  const out: Array<MeshExtract> = [];
+  const reused = kept?.modelID === modelID ? kept.meshes : null;
+  kept = null;
+  const out: Array<MeshExtract> = reused ?? [];
 
   // Two passes: the default `StreamAllMeshes` skips IFCSPACE (and other
   // non-physical types like IFCOPENINGELEMENT) via a WASM-side filter, so a
   // spaces-only "Ruimtelijke Elementen" export would otherwise have nothing
   // to draw. A second pass with explicit types picks them up.
-  await streamPlacedGeometries(modelID, (placed) => {
-    emitMesh(placed, out);
-  });
+  if (!reused) {
+    await streamPlacedGeometries(modelID, (placed) => {
+      emitMesh(placed, out);
+    });
+  }
   await streamPlacedGeometriesOfTypes(modelID, [IFCSPACE], (placed) => {
     emitMesh(placed, out);
   });

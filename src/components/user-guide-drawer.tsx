@@ -125,7 +125,7 @@ function GuideContent() {
           The Survey points tab does a least-squares fit when you have known
           correspondences. Six columns: engineering <Code>X Y Z</Code> then
           projected <Code>X&apos; Y&apos; Z&apos;</Code>. Paste from Excel, CSV,
-          or whitespace-separated text. Click <Code>Solve</Code>.
+          or whitespace-separated text. Click <Code>Compute transform</Code>.
         </p>
 
         <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -138,7 +138,8 @@ function GuideContent() {
 
       <Section title="5. Check rotation & scale">
         <p>
-          Rotation is in degrees clockwise from grid north. It's seeded from{" "}
+          Rotation is in degrees counter-clockwise: the angle from grid east to
+          the model's X axis. It's seeded from{" "}
           <Code>TrueNorth</Code> in the file, or from the solver after a
           survey-point fit. If the model looks skew on the map relative to its
           surroundings, nudge the angle until it lines up. The raw{" "}
@@ -162,7 +163,7 @@ function GuideContent() {
         <p>
           Click <Code>Download georeferenced IFC</Code>. The writer rewrites the
           georeferencing entities in-browser and offers{" "}
-          <Code>{`<name>_georeferenced.ifc`}</Code> as a download. The Save card
+          <Code>{`ifc-georeferencer-<name>.ifc`}</Code> as a download. The Save card
           shows which entity will be written: <Code>IfcMapConversion</Code> +{" "}
           <Code>IfcProjectedCRS</Code> on IFC4,{" "}
           <Code>IfcMapConversionScaled</Code> (per-axis scale) or{" "}
@@ -171,7 +172,7 @@ function GuideContent() {
         </p>
 
         <p>
-          You can use <Code>Download .ifcgref.json</Code> on the Source card to
+          You can use <Code>Save .ifcgref.json</Code> on the Source card to
           save just the georeferencing parameters as a JSON file. You can upload
           this file to another IFC model. This is useful for georeferencing
           multiple files with the same parameters.
@@ -199,6 +200,15 @@ function GuideContent() {
           </li>
 
           <li>
+            <strong>Buildings, Trees.</strong> Show the surroundings. Only in 3D
+            view.
+          </li>
+
+          <li>
+            <strong>Lots.</strong> Shows SLA lot outlines when zoomed in.
+          </li>
+
+          <li>
             <strong>X-ray.</strong> Shows IFC geometry below ground (basements,
             pilings) through the terrain. Only applies in 3D view, so switch to{" "}
             <Code>3D</Code> first.
@@ -208,6 +218,11 @@ function GuideContent() {
             <strong>Spaces.</strong> The <Code>IFC content</Code> section has a{" "}
             <Code>Spaces</Code> checkbox to show or hide <Code>IfcSpace</Code>{" "}
             geometry. It only appears when the file contains spaces.
+          </li>
+
+          <li>
+            <strong>Site placement.</strong> Shows the axes of the{" "}
+            <Code>IfcSite</Code> placement.
           </li>
         </ul>
       </Section>
@@ -226,11 +241,19 @@ function GuideContent() {
             }
           />
           <NavRow
+            action="Zoom to box"
+            primary={
+              <>
+                <Kbd>Shift</Kbd> + drag
+              </>
+            }
+          />
+          <NavRow
             action="Rotate"
             primary="right-drag ↔"
             alt={
               <>
-                <Kbd>Shift</Kbd> + drag
+                <Kbd>Ctrl</Kbd> + drag ↔
               </>
             }
           />
@@ -239,7 +262,7 @@ function GuideContent() {
             primary="right-drag ↕"
             alt={
               <>
-                <Kbd>Ctrl</Kbd> + drag
+                <Kbd>Ctrl</Kbd> + drag ↕
               </>
             }
           />
@@ -263,12 +286,7 @@ function GuideContent() {
         <ul className="ml-1 space-y-1">
           <ShortcutRow keys={["↑", "↓"]} desc="step by default amount" />
 
-          <ShortcutRow keys={["PgUp", "PgDn"]} desc="step 10×" />
-
-          <ShortcutRow keys={["Home", "End"]} desc="min / max" />
-
           <ShortcutRow keys={["Scroll"]} desc="step when focused" />
-          {/* <ShortcutRow keys={["Esc"]} desc="cancel anchor pick" /> */}
         </ul>
       </Section>
 

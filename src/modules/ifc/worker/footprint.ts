@@ -14,6 +14,7 @@ import {
 } from "web-ifc";
 import { emitLog } from "#lib/log";
 import { getApi } from "./api";
+import { meshKeeper } from "./meshes";
 import { deriveIfcMetresPerUnit } from "./metadata";
 import { planOutline } from "./plan-outline";
 import {
@@ -254,42 +255,43 @@ async function groundFloorHull(modelID: number): Promise<Ring | null> {
   let included = 0;
   let skipped = 0;
 
-  await streamPlacedGeometries(
-    modelID,
-    ({ expressID, ifcClass, matrix, vertices }) => {
-      if (ifcClass === IFCSPACE || referencePointIds.has(expressID)) {
-        return;
-      }
+  const keeper = meshKeeper(modelID);
+  await streamPlacedGeometries(modelID, (placed) => {
+    keeper.add(placed);
+    const { expressID, ifcClass, matrix, vertices } = placed;
+    if (ifcClass === IFCSPACE || referencePointIds.has(expressID)) {
+      return;
+    }
 
-      const start = xy.length;
-      let zMin = Infinity;
-      let zMax = -Infinity;
-      for (let index = 0; index < vertices.length; index += 6) {
-        const x = vertices[index];
-        const y = vertices[index + 1];
-        const z = vertices[index + 2];
-        if (x === undefined || y === undefined || z === undefined) {
-          continue;
-        }
-        transformPositionToIfcFrame(matrix, x, y, z, ifcXyz, 0);
-        const ifcZ = ifcXyz[2] ?? 0;
-        if (ifcZ < zMin) {
-          zMin = ifcZ;
-        }
-        if (ifcZ > zMax) {
-          zMax = ifcZ;
-        }
-        xy.push([ifcXyz[0] ?? 0, ifcXyz[1] ?? 0]);
+    const start = xy.length;
+    let zMin = Infinity;
+    let zMax = -Infinity;
+    for (let index = 0; index < vertices.length; index += 6) {
+      const x = vertices[index];
+      const y = vertices[index + 1];
+      const z = vertices[index + 2];
+      if (x === undefined || y === undefined || z === undefined) {
+        continue;
       }
-      if (zMax >= sliceLo && zMin <= sliceHi) {
-        included += 1;
-      } else {
-        // Roll back: this mesh's Z range doesn't overlap the band.
-        xy.length = start;
-        skipped += 1;
+      transformPositionToIfcFrame(matrix, x, y, z, ifcXyz, 0);
+      const ifcZ = ifcXyz[2] ?? 0;
+      if (ifcZ < zMin) {
+        zMin = ifcZ;
       }
-    },
-  );
+      if (ifcZ > zMax) {
+        zMax = ifcZ;
+      }
+      xy.push([ifcXyz[0] ?? 0, ifcXyz[1] ?? 0]);
+    }
+    if (zMax >= sliceLo && zMin <= sliceHi) {
+      included += 1;
+    } else {
+      // Roll back: this mesh's Z range doesn't overlap the band.
+      xy.length = start;
+      skipped += 1;
+    }
+  });
+  keeper.done();
 
   emitLog({
     source: "worker",

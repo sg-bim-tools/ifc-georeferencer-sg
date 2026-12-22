@@ -9,7 +9,7 @@ import { emitLog } from "../../lib/log";
  * Fire `extractFootprint()` once per Workspace mount, and again every
  * time `epoch` changes — bumped by the parent after an in-place worker
  * mutation that invalidates extracted geometry (e.g. site-placement
- * zero). Workspace is keyed by filename, so a new file remounts and
+ * zero). Workspace is keyed by load count, so a new file remounts and
  * starts fresh.
  *
  * Returned in IFC local coordinates with its source (SITEBOUNDARY /

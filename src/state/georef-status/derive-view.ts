@@ -10,6 +10,7 @@ import {
 // CORENET X form test.
 import {
   BAKED_PROJECTED_THRESHOLD_M,
+  inSg,
   siteFormOrigin,
 } from "#modules/ifc/corenet-form";
 import type { IfcMetadata } from "#modules/ifc/worker";
@@ -86,9 +87,10 @@ export function detectBakedProjectedOrigin(metadata: IfcMetadata): XYZ | null {
  *  without intervention. */
 function detectDoubleBakedOrigin(arguments_: {
   metadata: IfcMetadata;
+  activeCrs: CrsDef;
   effectiveParameters: HelmertParams | null;
 }): XYZ | null {
-  const { metadata, effectiveParameters } = arguments_;
+  const { metadata, activeCrs, effectiveParameters } = arguments_;
 
   if (!metadata.existingGeoref) {
     return null;
@@ -101,6 +103,12 @@ function detectDoubleBakedOrigin(arguments_: {
   }
 
   if (Math.hypot(origin.x, origin.y) < BAKED_PROJECTED_THRESHOLD_M) {
+    return null;
+  }
+
+  // SVY21 E/N on the IfcSite and an IfcMapConversion in another CRS: the
+  // IfcSite is the right one, so don't offer to clear it.
+  if (activeCrs.code !== 3414 && inSg(origin.x, origin.y)) {
     return null;
   }
 
@@ -132,12 +140,14 @@ function deriveSeedProposal(
     return null;
   }
 
-  // Convention: IfcSite RefLatitude/RefLongitude describes the location
-  // of the IFC project's spatial root (local (0,0,0)) — keep the literal
-  // `local` here to make the assumption explicit, since `localOrigin` may
-  // be non-zero on this metadata. Algebra lives in `solveSinglePointFallback`.
+  // IFC: RefLatitude/RefLongitude locate the (0,0,0) of the IfcSite's own
+  // placement, i.e. `localOrigin` — the same pair as "Encode existing
+  // IfcSite" (`buildSurveySource`).
   const params = solveSinglePointFallback(
-    { local: { x: 0, y: 0, z: 0 }, target: projected.value },
+    {
+      local: metadata.localOrigin ?? { x: 0, y: 0, z: 0 },
+      target: projected.value,
+    },
     { trueNorthRotation: trueNorthRotation(metadata.trueNorth) },
   );
 
@@ -154,8 +164,7 @@ function deriveSeedProposal(
  * rotation, or non-zero values that combine with localOrigin to land
  * near the CRS false-origin) fire a proj4js "Failed to find a grid shift
  * table" warning per footprint vertex. One pre-check costs at most one
- * warning per (params, CRS) change and hides the rest. See
- * docs/crs-datum-grids.md.
+ * warning per (params, CRS) change and hides the rest.
  */
 function computeEffectiveParameters(arguments_: {
   rawParameters: HelmertParams | null;
@@ -226,8 +235,11 @@ export function deriveGeorefView(arguments_: {
   // no anchor yet and the seed is actually usable: site ref inside the
   // CRS's area of use AND the seeded Helmert projects cleanly. Outside
   // either gate, `site-outside-crs` / the solver path tell the story.
+  // Nor when the IfcSite already holds projected coordinates: the rough
+  // lat/lon would only blur them.
+  const bakedProjectedOrigin = detectBakedProjectedOrigin(metadata);
   const proposed =
-    rawParameters === null && activeCrs
+    rawParameters === null && activeCrs && !bakedProjectedOrigin
       ? deriveSeedProposal(metadata, activeCrs)
       : null;
   const seedProposal =
@@ -238,9 +250,8 @@ export function deriveGeorefView(arguments_: {
       ? proposed
       : null;
 
-  const bakedProjectedOrigin = detectBakedProjectedOrigin(metadata);
   const doubleBakedOrigin = activeCrs
-    ? detectDoubleBakedOrigin({ metadata, effectiveParameters })
+    ? detectDoubleBakedOrigin({ metadata, activeCrs, effectiveParameters })
     : null;
 
   const findings: Array<Finding> = [];
@@ -276,12 +287,18 @@ export function deriveGeorefView(arguments_: {
     }
 
     if (doubleBakedOrigin) {
-      findings.push({
-        kind: "double-baked-origin",
-        origin: doubleBakedOrigin,
-        crsCode: activeCrs.code,
-        areaOfUse: activeCrs.areaOfUse ?? null,
-      });
+      // CORENET X form (zero IfcMapConversion): nothing is doubled, the
+      // IfcSite itself is outside.
+      findings.push(
+        siteFormOrigin(metadata)
+          ? { kind: "baked-projected-origin", origin: doubleBakedOrigin }
+          : {
+              kind: "double-baked-origin",
+              origin: doubleBakedOrigin,
+              crsCode: activeCrs.code,
+              areaOfUse: activeCrs.areaOfUse ?? null,
+            },
+      );
     }
 
     // Suppressed when baked-origin (no MC) or double-baked-origin (with

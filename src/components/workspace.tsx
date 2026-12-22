@@ -9,8 +9,8 @@ import {
   useTransition,
 } from "react";
 import type { ReactNode } from "react";
-import { DownloadIcon } from "@radix-ui/react-icons";
-import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
+import { Cross2Icon, DownloadIcon } from "@radix-ui/react-icons";
+import { Button, Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 
 import {
   buildSidecar,
@@ -20,7 +20,7 @@ import {
   sidecarToParams,
   type SidecarError,
 } from "#lib/ifcgref-sidecar";
-import { deriveSaveStripMode } from "#state/corenet-panel";
+import { deriveSaveStripMode, isSiteInSg } from "#state/corenet-panel";
 import { triggerDownload } from "#lib/download";
 import { emitLog } from "#lib/log";
 import { type HelmertParams } from "#modules/helmert/solve";
@@ -47,6 +47,7 @@ import {
   anchorParams,
   anchorSurveyPoints,
   initialAnchor,
+  initialEpsgFromMetadata,
   makeAnchorReducer,
   predictWriteEntity,
 } from "#state/workspace";
@@ -69,12 +70,10 @@ import { useExtractedSpaces } from "./workspace/use-extracted-spaces";
 import { useIfcWrite } from "./workspace/use-ifc-write";
 import { useLotCheck } from "./workspace/use-lot-check";
 import { useTargetCrs } from "./workspace/use-target-crs";
-import { writeMapConversionToWorker } from "./workspace/write-map-conversion";
 
 export interface WorkspaceProps {
   filename: string;
   metadata: IfcMetadata;
-  onError: (message: string) => void;
   /** Reopen the same file from disk (after a Fix stopped part-way). */
   onReload: () => void;
 }
@@ -82,13 +81,12 @@ export interface WorkspaceProps {
 export function Workspace({
   filename,
   metadata: initialMetadata,
-  onError,
   onReload,
 }: WorkspaceProps) {
   // Metadata lives locally so in-place worker mutations (e.g. site-
   // placement zero from the baked-origin warning) can refresh it without
   // bouncing through app.tsx. The prop only seeds — a new file remounts
-  // Workspace via `key={filename}` at the parent, which re-seeds.
+  // Workspace via `key={loadCount}` at the parent, which re-seeds.
   const [metadata, setMetadata] = useState(initialMetadata);
 
   // Bumped after a worker mutation that invalidates extracted geometry
@@ -101,12 +99,17 @@ export function Workspace({
     initialAnchor,
   );
 
+  // Shown above the Save button; the model stays open.
+  const [errorNote, setErrorNote] = useState<ErrorNoteState | null>(null);
   function reportError(message: string) {
     emitLog({ level: "error", message });
-    onError(message);
+    setErrorNote({ message, at: performance.now() });
+  }
+  function clearError() {
+    setErrorNote(null);
   }
 
-  const { epsgCode, crsState, activeCrs, changeEpsg, replaceEpsg } =
+  const { epsgCode, crsState, activeCrs, refusals, changeEpsg, replaceEpsg } =
     useTargetCrs({
       metadata,
       currentParams: anchorParams(anchor),
@@ -128,7 +131,7 @@ export function Workspace({
   // + bakedProjectedOrigin + CRS-scoped findings, in one pure derivation.
   // The bbox sanity-gate proj4 round-trip happens inside `deriveGeorefView`
   // and is what makes `useMemo` worth it (one transform per change vs. one
-  // per render). See docs/crs-datum-grids.md.
+  // per render).
   const view = useMemo(
     () => deriveGeorefView({ metadata, activeCrs, anchor }),
     [metadata, activeCrs, anchor],
@@ -165,7 +168,7 @@ export function Workspace({
     view;
 
   // "Ignore" on the seed prompt is per-file (Workspace remounts per file
-  // via `key={filename}`), not per-CRS — once the user has waved the
+  // via `key={loadCount}`), not per-CRS — once the user has waved the
   // IfcSite location off, re-offering it on every CRS change is nagging.
   const [seedDismissed, setSeedDismissed] = useState(false);
   const seedProposal = seedDismissed ? null : view.seedProposal;
@@ -251,11 +254,12 @@ export function Workspace({
 
   useEffect(
     function frameOnFirstAppearance() {
-      if (!hasFramedRef.current && effectiveParameters) {
+      // Without a CRS nothing projects yet: wait for it.
+      if (!hasFramedRef.current && effectiveParameters && activeCrs) {
         frameNow(overlaySignals);
       }
     },
-    [effectiveParameters, overlaySignals],
+    [effectiveParameters, overlaySignals, activeCrs],
   );
 
   useEffect(
@@ -322,9 +326,14 @@ export function Workspace({
     parameters: effectiveParameters,
     activeCrs,
     verticalDatum,
-    onError: reportError,
+    siteOrigin: metadata.localOrigin,
+    onError: (message) => {
+      reportError(message);
+      // The write may have stopped part-way: show what the model says now.
+      corenet.recheck();
+    },
     onSaved: () => {
-      corenet.afterWrite("georef-save");
+      corenet.recheck("georef-save");
     },
   });
 
@@ -366,109 +375,29 @@ export function Workspace({
     activeCrs,
     base: effectiveParameters,
     onPicked: (params) => {
+      clearError();
       dispatchAnchor({ type: "picked", params });
       frameNow(nextSignalsAfter(params));
     },
     onError: reportError,
   });
 
-  // "Move offset to IfcMapConversion" from the baked-origin warning.
-  // Both mutations happen on click (not at save), so the source card
-  // re-reflects the repaired file immediately: localOrigin → (0,0,0),
-  // baked-origin detector stops firing, IfcMapConversion section shows
-  // the new anchor instead of "placeholder — ignored", and LoGeoRef
-  // level promotes to 50. On save, useIfcWrite writes MapConversion
-  // again with whatever the user edited in between — write is idempotent
-  // (remove existing + write new). Caller-side: button is disabled until
-  // a CRS is selected, so `activeCrs` should be non-null by the time we
-  // get here. Defensive guard for bakedProjectedOrigin is here in case
-  // the warning's visibility ever drifts from this handler's.
-  //
-  // useTransition gates the button into a pending state while the three
-  // worker calls run (zero placement → write MC → re-read metadata). On
-  // large IFCs this can take a few seconds; without the pending state
-  // the user can't tell whether the click landed.
-  // One shared pending flag for both baked-origin repair paths. The two
-  // notices that fire these handlers are mutually exclusive (one needs
-  // `existingGeoref`, the other its absence), so only one button can be
-  // in flight at a time — splitting into two flags would be ceremony.
-  const [isRepairingBakedOrigin, startRepair] = useTransition();
-
-  function handleAdoptBakedOriginAsAnchor() {
-    if (isLocked || !view.bakedProjectedOrigin || !activeCrs) {
-      return;
-    }
-    const baked = view.bakedProjectedOrigin;
-    const params: HelmertParams = {
-      easting: baked.x,
-      northing: baked.y,
-      height: baked.z,
-      xScale: 1,
-      yScale: 1,
-      zScale: 1,
-      rotation: 0,
-    };
-    const ifc = getIfc();
-    startRepair(async () => {
-      try {
-        await ifc.zeroSitePlacementLocation();
-      } catch (error) {
-        reportError(
-          `Failed to zero IfcSite.ObjectPlacement: ${error instanceof Error ? error.message : String(error)}`,
-        );
-        return;
-      }
-      try {
-        await writeMapConversionToWorker({
-          ifc,
-          parameters: params,
-          activeCrs,
-          verticalDatum,
-        });
-      } catch (error) {
-        reportError(
-          `Failed to write IfcMapConversion: ${error instanceof Error ? error.message : String(error)}`,
-        );
-        return;
-      }
-      try {
-        const fresh = await ifc.readMetadata();
-        // Batched into one render so we never flash a "stale localOrigin
-        // + new params" view (which would land the helmert outside the
-        // CRS bbox and gate save off mid-render). React 18 batches state
-        // updates inside async event handlers across awaits.
-        setMetadata(fresh);
-        dispatchAnchor({ type: "edited", params });
-        setExtractEpoch((previous) => previous + 1);
-        // Let the framing effects re-fire when fresh footprint/refs land.
-        hasFramedRef.current = false;
-        framedWithFootprintRef.current = false;
-        emitLog({
-          message: `Moved IfcSite placement offset (${baked.x.toFixed(2)}, ${baked.y.toFixed(2)}, ${baked.z.toFixed(2)}) m into IfcMapConversion anchor`,
-        });
-        corenet.afterWrite("repair");
-      } catch (error) {
-        reportError(
-          `Failed to refresh metadata after repair: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    });
-  }
-
   // "Remove duplicate offset from IfcSite" from the double-baked-origin
-  // notice. Unlike the adopt-baked-origin path above, we do *not* touch
-  // IfcMapConversion — the file already has a real one that carries the
+  // notice. The file already has a real IfcMapConversion that carries the
   // same offset; that's the whole double-baked condition. Just zero the
   // IfcSite placement so the combo stops double-translating, then re-read
   // metadata so localOrigin → (0,0,0) on the source card and the
   // double-baked detector stops firing.
+  // useTransition shows the button as pending: this can take seconds.
+  const [isClearingSitePlacement, startClear] = useTransition();
   function handleClearSitePlacement() {
     if (isLocked || !view.doubleBakedOrigin) {
       return;
     }
+    clearError();
     const offset = view.doubleBakedOrigin;
     const ifc = getIfc();
-    startRepair(async () => {
+    startClear(async () => {
       try {
         await ifc.zeroSitePlacementLocation();
       } catch (error) {
@@ -489,11 +418,12 @@ export function Workspace({
         emitLog({
           message: `Zeroed IfcSite.ObjectPlacement (was (${offset.x.toFixed(2)}, ${offset.y.toFixed(2)}, ${offset.z.toFixed(2)}) m, duplicated by IfcMapConversion)`,
         });
-        corenet.afterWrite("repair");
+        corenet.recheck();
       } catch (error) {
         reportError(
-          `Failed to refresh metadata after zeroing site placement: ${error instanceof Error ? error.message : String(error)}`,
+          `The IfcSite offset was removed, but the file couldn't be re-read: ${error instanceof Error ? error.message : String(error)}. Reload the file to see the new values.`,
         );
+        corenet.recheck();
       }
     });
   }
@@ -527,6 +457,7 @@ export function Workspace({
     if (isLocked) {
       return;
     }
+    clearError();
     let text: string;
 
     try {
@@ -596,6 +527,7 @@ export function Workspace({
           )}
           onWrite={() => {
             if (!isLocked && !busy) {
+              clearError();
               write();
             }
           }}
@@ -604,16 +536,20 @@ export function Workspace({
       break;
     }
     case "fix": {
+      const fixMovesNothing =
+        corenet.plan?.ok === true &&
+        corenet.plan.value.rootPlacementsMoved === 0;
       const notes = {
         "will-write": (
           <>
             Will write:{" "}
             <span className="font-medium text-slate-700 dark:text-slate-300">
-              IfcSite placement
+              {fixMovesNothing ? "EPSG:3414" : "IfcSite placement"}
             </span>
             <span className="text-slate-400 dark:text-slate-500">
-              {" "}
-              · TrueNorth · IfcMapConversion zeroed
+              {fixMovesNothing
+                ? " · zero IfcMapConversion"
+                : " · TrueNorth · IfcMapConversion zeroed"}
             </span>
           </>
         ),
@@ -636,6 +572,7 @@ export function Workspace({
           onWrite={() => {
             // Never while the Check-tab Save is writing IfcMapConversion.
             if (!busy) {
+              clearError();
               corenet.fix();
             }
           }}
@@ -652,7 +589,9 @@ export function Workspace({
           note={
             <>
               Will write:{" "}
-              <span className="font-medium text-slate-700 dark:text-slate-300">nothing new</span>
+              <span className="font-medium text-slate-700 dark:text-slate-300">
+                nothing new
+              </span>
               <span className="text-slate-400 dark:text-slate-500">
                 {" "}
                 · placement cards locked after Fix
@@ -666,6 +605,7 @@ export function Workspace({
             </>
           }
           onWrite={() => {
+            clearError();
             corenet.saveFixed();
           }}
         />
@@ -702,10 +642,21 @@ export function Workspace({
 
   return (
     <>
-      <Sidebar saveCard={saveCard}>
+      <Sidebar
+        saveCard={
+          <>
+            <ErrorNote note={errorNote} onDismiss={clearError} />
+            {saveCard}
+          </>
+        }
+      >
         <CorenetCard
           filename={filename}
           check={corenet.check}
+          checkFailed={corenet.checkFailed}
+          onRetryCheck={() => {
+            corenet.recheck();
+          }}
           plan={corenet.plan}
           tab={corenet.tab}
           onTabChange={(next) => {
@@ -715,6 +666,9 @@ export function Workspace({
           clickRefusal={corenet.clickRefusal}
           notice={corenet.notice}
           flipped={corenet.flipped}
+          siteHasMapCoordinates={
+            isSiteForm || view.bakedProjectedOrigin !== null
+          }
           onReload={onReload}
           onGoToReferencePoint={goToReferencePoint}
           isBusy={corenet.isBusy || busy}
@@ -729,9 +683,8 @@ export function Workspace({
           activeCrsCode={activeCrs?.code ?? null}
           bakedProjectedOrigin={isLocked ? null : view.bakedProjectedOrigin}
           doubleBakedOrigin={isLocked ? null : view.doubleBakedOrigin}
-          hasActiveCrs={activeCrs !== null}
-          isRepairingBakedOrigin={isRepairingBakedOrigin}
-          onAdoptBakedOrigin={handleAdoptBakedOriginAsAnchor}
+          siteInSg={corenet.check && isSiteInSg(corenet.check)}
+          isClearingSitePlacement={isClearingSitePlacement}
           onClearSitePlacement={handleClearSitePlacement}
           onZoomToSite={(site) => {
             mapViewRef.current?.flyToSite(site);
@@ -748,9 +701,11 @@ export function Workspace({
 
         <Locked isLocked={isLocked}>
           <TargetCrsCard
+            key={refusals}
             epsgCode={epsgCode}
             crsState={crsState}
             onChange={(code) => {
+              clearError();
               void changeEpsg(code);
             }}
             fromFile={Boolean(metadata.existingGeoref?.targetCrsName)}
@@ -808,12 +763,22 @@ export function Workspace({
                         setSeedDismissed(true);
                       }}
                       onEdit={(params) => {
+                        clearError();
                         dispatchAnchor({ type: "edited", params });
                       }}
                       onStartPick={startPickAnchor}
                       onCancelPick={cancelPickAnchor}
                       onResetToFile={() => {
+                        clearError();
                         dispatchAnchor({ type: "resetToFile" });
+                        // The file's E/N belong to the file's CRS.
+                        const fileEpsg = initialEpsgFromMetadata(metadata);
+                        if (fileEpsg !== epsgCode) {
+                          replaceEpsg(fileEpsg);
+                          hasFramedRef.current = false;
+                          framedWithFootprintRef.current = false;
+                          return;
+                        }
                         const fileParams = metadata.existingGeoref?.helmert;
                         if (fileParams) {
                           frameNow(nextSignalsAfter(fileParams));
@@ -833,7 +798,10 @@ export function Workspace({
                       metadata={metadata}
                       activeCrs={activeCrs}
                       busy={busy}
-                      onSolve={solve}
+                      onSolve={(request) => {
+                        clearError();
+                        solve(request);
+                      }}
                       lastFitPoints={lastFitPoints}
                       currentParams={effectiveParameters}
                     />
@@ -850,6 +818,7 @@ export function Workspace({
             parameters={displayParameters}
             provenance={provenance}
             onParametersChange={(params: HelmertParams) => {
+              clearError();
               dispatchAnchor({ type: "edited", params });
             }}
             metadata={metadata}
@@ -873,6 +842,41 @@ export function Workspace({
         fileName={filename}
       />
     </>
+  );
+}
+
+/** What just went wrong, pinned above the Save button until dismissed. */
+interface ErrorNoteState {
+  message: string;
+  /** Makes the same message a second time a new note, so it shows again. */
+  at: number;
+}
+
+function ErrorNote({
+  note,
+  onDismiss,
+}: {
+  note: ErrorNoteState | null;
+  onDismiss: () => void;
+}) {
+  return (
+    <div role="alert">
+      {note && (
+        <div
+          key={note.at}
+          className="motion-rise flex items-start gap-2 border-t border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-950/40 px-4 py-2.5 text-xs text-red-800 dark:text-red-200"
+        >
+          <p className="min-w-0 flex-1 break-words">{note.message}</p>
+          <Button
+            aria-label="Dismiss"
+            onPress={onDismiss}
+            className="flex-none cursor-pointer rounded-md p-0.5 outline-none hover:bg-red-100 dark:hover:bg-red-900/40 focus-visible:ring-2 focus-visible:ring-accent-600 dark:focus-visible:ring-accent-400"
+          >
+            <Cross2Icon />
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -907,7 +911,7 @@ function sidecarErrorMessage(error: SidecarError): string {
       return "ifcgref.json file isn't valid JSON.";
     }
     case "unsupported-version": {
-      return `ifcgref.json formatVersion ${String(error.got)} isn't supported by this build of ifcgref.`;
+      return `ifcgref.json formatVersion ${String(error.got)} isn't supported by this app.`;
     }
     case "schema-mismatch": {
       return "ifcgref.json shape doesn't match the expected schema.";

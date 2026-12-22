@@ -2,7 +2,7 @@
 import { useTransition } from "react";
 import { type CrsDef } from "#modules/crs";
 import { formatBytes } from "../../lib/format";
-import type { HelmertParams } from "#modules/helmert/solve";
+import type { HelmertParams, XYZ } from "#modules/helmert/solve";
 import { triggerDownload } from "../../lib/download";
 import { emitLog } from "../../lib/log";
 import { getIfc } from "../../ifc-api";
@@ -13,6 +13,8 @@ interface UseIfcWriteOptions {
   parameters: HelmertParams | null;
   activeCrs: CrsDef | null;
   verticalDatum: string | null;
+  /** The IfcSite placement's origin (metres), for the RefLat/RefLon sync. */
+  siteOrigin: XYZ | null;
   onError: (message: string) => void;
   /** Called after the file was written and the download started. */
   onSaved?: () => void;
@@ -29,6 +31,7 @@ export function useIfcWrite({
   parameters,
   activeCrs,
   verticalDatum,
+  siteOrigin,
   onError,
   onSaved,
 }: UseIfcWriteOptions) {
@@ -44,7 +47,6 @@ export function useIfcWrite({
     // when accuracy is degraded, but the facade must also refuse — so any
     // future code path that reaches write() outside the SaveCard flow can't
     // accidentally produce a ~170 m–wrong file with a "trusted" badge.
-    // See docs/crs-datum-grids.md (Q9 / Q11).
     if (activeCrs.accuracy.kind === "degraded-override-failed") {
       onError(
         `Cannot save: precision grid for EPSG:${activeCrs.code} failed to load (${activeCrs.accuracy.reason.kind}). Retry from the CRS card.`,
@@ -66,6 +68,7 @@ export function useIfcWrite({
           parameters,
           activeCrs,
           verticalDatum,
+          siteOrigin,
         });
 
         const blob = await ifc.save();
@@ -79,7 +82,7 @@ export function useIfcWrite({
       } catch (error) {
         const errorMessage =
           error instanceof Error ? error.message : String(error);
-        onError(`Write failed: ${errorMessage}`);
+        onError(`Couldn't save the file: ${errorMessage}`);
       }
     });
   }

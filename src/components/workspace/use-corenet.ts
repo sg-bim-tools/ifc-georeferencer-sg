@@ -63,6 +63,8 @@ export function useCorenet({
 }: UseCorenetOptions) {
   const [check, setCheck] = useState<CorenetCheckResult | null>(null);
   const [plan, setPlan] = useState<PlanOutcome | null>(null);
+  // The check itself broke (not a failing rule): `check` stays null.
+  const [checkFailed, setCheckFailed] = useState(false);
   const [tab, setTab] = useState<CorenetTab>("check");
   const [fixState, setFixState] = useState<FixState>("none");
   const [clickRefusal, setClickRefusal] =
@@ -70,6 +72,14 @@ export function useCorenet({
   const [notice, setNotice] = useState<CorenetNotice | null>(null);
   const [flipped, setFlipped] = useState<Array<CorenetCheckId>>([]);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
+
+  function reportCheckFailed(error: unknown) {
+    setCheckFailed(true);
+    emitLog({
+      level: "error",
+      message: `CORENET X check failed: ${errorText(error)}`,
+    });
+  }
 
   useEffect(function checkOnMount() {
     let isLive = true;
@@ -81,10 +91,9 @@ export function useCorenet({
         }
       },
       (error: unknown) => {
-        emitLog({
-          level: "error",
-          message: `CORENET X check failed: ${errorText(error)}`,
-        });
+        if (isLive) {
+          reportCheckFailed(error);
+        }
       },
     );
     return () => {
@@ -93,14 +102,20 @@ export function useCorenet({
   }, []);
 
   /**
-   * Re-run the check after a write to the open model. `georef-save` is the
-   * Check tab's Save: when it made Fix possible (it wasn't before), say so.
+   * Re-run the check, after a write to the open model or on "Try again".
+   * `georef-save` is the Check tab's Save: when it made Fix possible (it
+   * wasn't before), say so.
    */
-  async function afterWrite(kind: "georef-save" | "repair") {
+  async function recheck(kind: "georef-save" | "other") {
     const previousPlan = plan;
+    setCheckFailed(false);
     setCheck(null);
     setPlan(null);
     try {
+      if (fixState === "fixed") {
+        // "Try again" after a Fix whose own re-read failed.
+        onFixed(await getIfc().readMetadata());
+      }
       const next = await readCorenet();
       setCheck(next.check);
       setPlan(next.plan);
@@ -116,10 +131,7 @@ export function useCorenet({
         setNotice({ kind: "georef-saved" });
       }
     } catch (error) {
-      emitLog({
-        level: "error",
-        message: `CORENET X check failed: ${errorText(error)}`,
-      });
+      reportCheckFailed(error);
     }
   }
 
@@ -153,28 +165,40 @@ export function useCorenet({
     // The open model is fixed: lock now, before anything else can fail.
     setFixState("fixed");
     setBusyLabel("Preparing download…");
+    let isDownloaded = false;
     try {
       const blob = await ifc.save();
       triggerDownload(blob, `corenetx-${filename}`);
+      isDownloaded = true;
       emitLog({
         message: `Saved CORENET X fixed model (${formatBytes(blob.size)})`,
       });
-      const fresh = await ifc.readMetadata();
+    } catch (error) {
+      onError(`Couldn't download the fixed file: ${errorText(error)}`);
+    }
+    if (isDownloaded) {
+      setNotice({ kind: "fixed", stillFailing: null });
+    }
+    setTab("check");
+    try {
+      onFixed(await ifc.readMetadata());
       const next = await readCorenet();
-      onFixed(fresh);
       setCheck(next.check);
       setPlan(next.plan);
       setFlipped(flippedToPass(before, next.check.checks));
       setTimeout(() => {
         setFlipped([]);
       }, 1500);
-      setNotice({
-        kind: "fixed",
-        stillFailing: next.check.checks.find((row) => !row.pass)?.id ?? null,
-      });
-      setTab("check");
+      if (isDownloaded) {
+        setNotice({
+          kind: "fixed",
+          stillFailing: next.check.checks.find((row) => !row.pass)?.id ?? null,
+        });
+      }
     } catch (error) {
-      onError(`Write failed: ${errorText(error)}`);
+      setCheck(null);
+      setPlan(null);
+      reportCheckFailed(error);
     } finally {
       setBusyLabel(null);
     }
@@ -190,7 +214,7 @@ export function useCorenet({
         message: `Saved CORENET X fixed model (${formatBytes(blob.size)})`,
       });
     } catch (error) {
-      onError(`Write failed: ${errorText(error)}`);
+      onError(`Couldn't download the fixed file: ${errorText(error)}`);
     } finally {
       setBusyLabel(null);
     }
@@ -198,6 +222,7 @@ export function useCorenet({
 
   return {
     check,
+    checkFailed,
     plan,
     tab,
     setTab(next: CorenetTab) {
@@ -215,8 +240,8 @@ export function useCorenet({
     notice,
     flipped,
     busyLabel,
-    afterWrite(kind: "georef-save" | "repair") {
-      void afterWrite(kind);
+    recheck(kind: "georef-save" | "other" = "other") {
+      void recheck(kind);
     },
     fix() {
       if (fixState === "none" && busyLabel === null) {

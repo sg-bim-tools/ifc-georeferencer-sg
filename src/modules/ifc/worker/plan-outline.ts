@@ -9,7 +9,9 @@ const WELD_M = 1e-3;
  * `triangles`: flat corners in the IFC frame (Z up, metres), 9 numbers per
  * triangle. Keeps the triangles facing up (normal z > 0.5), or, when there
  * are none, those facing down; welds corners by plan position (1 mm); the
- * outline edges are the ones used by exactly one kept triangle. They are
+ * outline edges are the ones no kept triangle runs the other way (kept
+ * triangles all turn the same way, so an inner edge is run both ways). So
+ * solids repeated, stacked or side by side give one outline. The edges are
  * chained into rings and the ring with the largest area is returned, without
  * straight-through corners. Null when no ring of 3+ corners can be built.
  */
@@ -32,10 +34,11 @@ type Ring = Array<{ x: number; y: number }>;
 
 /**
  * Every plan outline ring of a mesh (same rules as `planOutline`), grouped
- * into polygons: `[outer, ...holes]`. A ring inside an odd number of other
- * rings is a hole of the smallest ring around it (a courtyard); otherwise it
- * starts its own polygon, so separate pieces stay separate. Empty when no
- * ring of 3+ corners can be built.
+ * into polygons: `[outer, ...holes]`. Outer rings run counter-clockwise,
+ * holes (a courtyard) clockwise. An outer ring directly inside another one
+ * is a solid stacked on a bigger one: it adds nothing, nor does what is in
+ * it. Separate pieces stay separate. Empty when no ring of 3+ corners can be
+ * built.
  */
 export function planPolygons(triangles: ArrayLike<number>): Array<Array<Ring>> {
   const rings = planRings(triangles)
@@ -43,22 +46,27 @@ export function planPolygons(triangles: ArrayLike<number>): Array<Array<Ring>> {
     .filter(({ area }) => area > 0)
     .toSorted((a, b) => b.area - a.area);
   const polygons: Array<Array<Ring>> = [];
-  const polygonOf = new Map<Ring, Array<Ring>>();
+  // Per ring: its polygon, or null when it adds nothing.
+  const polygonOf = new Map<Ring, Array<Ring> | null>();
   for (const [index, { ring }] of rings.entries()) {
     const probe = ring[0];
-    const around = rings
-      .slice(0, index)
-      .filter(
-        ({ ring: other }) =>
-          probe !== undefined &&
-          polygonContains(
-            other.map((p) => [p.x, p.y]),
-            [probe.x, probe.y],
-          ),
-      );
+    const around = rings.slice(0, index).filter(
+      ({ ring: other }) =>
+        probe !== undefined &&
+        polygonContains(
+          other.map((p) => [p.x, p.y]),
+          [probe.x, probe.y],
+        ),
+    );
     const parent = around.at(-1)?.ring; // smallest enclosing ring
-    if (parent && around.length % 2 === 1) {
-      polygonOf.get(parent)?.push(ring);
+    const parentPolygon = parent ? polygonOf.get(parent) : undefined;
+    if (parentPolygon === null) {
+      polygonOf.set(ring, null);
+    } else if (isHole(ring)) {
+      parentPolygon?.push(ring);
+      polygonOf.set(ring, parentPolygon ?? null);
+    } else if (parent && !isHole(parent)) {
+      polygonOf.set(ring, null);
     } else {
       const polygon = [ring];
       polygons.push(polygon);
@@ -66,6 +74,11 @@ export function planPolygons(triangles: ArrayLike<number>): Array<Array<Ring>> {
     }
   }
   return polygons;
+}
+
+/** Clockwise (d3's area is positive then, with y up). */
+function isHole(ring: Ring): boolean {
+  return polygonArea(ring.map((p) => [p.x, p.y])) > 0;
 }
 
 function ringArea(ring: Ring): number {
@@ -110,72 +123,156 @@ function planRings(triangles: ArrayLike<number>): Array<Ring> {
   }
   const kept = up.length > 0 ? up : down;
 
-  // Weld corners by plan position; keep the first-seen coordinates.
-  const corners = new Map<string, { x: number; y: number }>();
-  const keyOf = (x: number, y: number): string => {
-    const key = `${Math.round(x / WELD_M)},${Math.round(y / WELD_M)}`;
-    if (!corners.has(key)) {
-      corners.set(key, { x, y });
+  // Weld corners by plan position; keep the first-seen coordinates. The
+  // neighbouring cells count too: at x.5 mm float noise picks either one.
+  const corners = new Map<string, Corner>();
+  const cornerAt = (x: number, y: number): Corner => {
+    const column = Math.round(x / WELD_M);
+    const row = Math.round(y / WELD_M);
+    for (const right of [0, -1, 1]) {
+      for (const above of [0, -1, 1]) {
+        const near = corners.get(`${column + right},${row + above}`);
+        if (near && Math.hypot(near.x - x, near.y - y) < WELD_M) {
+          return near;
+        }
+      }
     }
-    return key;
+    const corner = { key: `${column},${row}`, x, y };
+    corners.set(corner.key, corner);
+    return corner;
   };
 
-  // Directed edges in triangle winding; count each undirected edge.
-  const edges: Array<[string, string]> = [];
-  const uses = new Map<string, number>();
+  // Directed edges, counter-clockwise around every kept triangle.
+  const whole: Array<[Corner, Corner]> = [];
   for (const index of kept) {
-    const t = [0, 1, 2].map((k) =>
-      keyOf(triangles[index + 3 * k] ?? 0, triangles[index + 3 * k + 1] ?? 0),
-    ) as [string, string, string];
-    if (t[0] === t[1] || t[1] === t[2] || t[2] === t[0]) {
-      continue;
+    const [a, p, q] = [0, 3, 6].map((k) =>
+      cornerAt(triangles[index + k] ?? 0, triangles[index + k + 1] ?? 0),
+    ) as [Corner, Corner, Corner];
+    if (a !== p && p !== q && q !== a) {
+      const [b, c] = up.length > 0 ? [p, q] : [q, p];
+      whole.push([a, b], [b, c], [c, a]);
     }
-    for (const [a, b] of [
-      [t[0], t[1]],
-      [t[1], t[2]],
-      [t[2], t[0]],
-    ] as const) {
-      edges.push([a, b]);
-      const key = undirected(a, b);
-      uses.set(key, (uses.get(key) ?? 0) + 1);
+  }
+
+  // Split at every corner that lies on them, so solids that share only part
+  // of a side meet edge to edge; each piece once.
+  const byX = [...corners.values()].toSorted((a, b) => a.x - b.x || a.y - b.y);
+  const edges = new Map<string, [Corner, Corner]>();
+  for (const [a, b] of whole) {
+    const path = [a, ...cornersOn(a, b, byX), b];
+    for (const [index, to] of path.entries()) {
+      const from = path[index - 1];
+      if (from) {
+        edges.set(`${from.key}|${to.key}`, [from, to]);
+      }
     }
   }
 
   // Outline edges, by start corner.
-  const outgoing = new Map<string, Array<string>>();
-  for (const [a, b] of edges) {
-    if (uses.get(undirected(a, b)) === 1) {
+  const outgoing = new Map<Corner, Array<Corner>>();
+  for (const [a, b] of edges.values()) {
+    if (!edges.has(`${b.key}|${a.key}`)) {
       const list = outgoing.get(a) ?? [];
       list.push(b);
       outgoing.set(a, list);
     }
   }
 
+  // Walk from the leftmost corners (always on the outside), keeping to the
+  // outside where there is a choice.
   const rings: Array<Ring> = [];
-  for (const start of outgoing.keys()) {
+  for (const start of byX) {
     while ((outgoing.get(start)?.length ?? 0) > 0) {
-      const ring = [start];
-      let current = outgoing.get(start)?.pop();
-      while (current !== undefined && current !== start) {
-        ring.push(current);
-        current = outgoing.get(current)?.pop();
-      }
-      if (current !== start) {
-        continue; // open chain: not a ring
-      }
-      const points = dropStraightCorners(
-        ring.map((key) => corners.get(key) ?? { x: 0, y: 0 }),
-      );
-      if (points.length >= 3) {
-        rings.push(points);
+      const path: Array<Corner> = [];
+      let current: Corner | undefined = start;
+      while (current !== undefined) {
+        // Back at a corner of the path: that loop is a ring (two outlines
+        // that meet at a corner stay two rings).
+        const seenAt = path.indexOf(current);
+        if (seenAt !== -1) {
+          const points = dropStraightCorners(
+            path.splice(seenAt).map(({ x, y }) => ({ x, y })),
+          );
+          if (points.length >= 3) {
+            rings.push(points);
+          }
+        }
+        const from = path.at(-1) ?? { x: current.x, y: current.y + 1 };
+        path.push(current);
+        current = takeOutermost(from, current, outgoing.get(current) ?? []);
       }
     }
   }
   return rings;
 }
 
-function undirected(a: string, b: string): string {
-  return a < b ? `${a}|${b}` : `${b}|${a}`;
+interface Corner {
+  key: string;
+  x: number;
+  y: number;
+}
+
+/** The corners strictly between `a` and `b` on their line, from a to b. */
+function cornersOn(
+  a: Corner,
+  b: Corner,
+  byX: ReadonlyArray<Corner>,
+): Array<Corner> {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length = Math.hypot(dx, dy);
+  const along = (c: Corner) => ((c.x - a.x) * dx + (c.y - a.y) * dy) / length;
+  const maxX = Math.max(a.x, b.x) + WELD_M;
+  const minX = Math.min(a.x, b.x) - WELD_M;
+  // First corner at or right of minX.
+  let low = 0;
+  let high = byX.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((byX[middle]?.x ?? 0) < minX) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  const on: Array<Corner> = [];
+  for (let index = low; index < byX.length; index++) {
+    const c = byX[index];
+    if (!c || c.x > maxX) {
+      break;
+    }
+    const away = Math.abs((c.x - a.x) * dy - (c.y - a.y) * dx) / length;
+    if (
+      c !== a &&
+      c !== b &&
+      away < WELD_M &&
+      along(c) > 0 &&
+      along(c) < length
+    ) {
+      on.push(c);
+    }
+  }
+  return on.toSorted((p, q) => along(p) - along(q));
+}
+
+/** Removes and returns the way on that turns most to the right. */
+function takeOutermost(
+  from: { x: number; y: number },
+  at: Corner,
+  ways: Array<Corner>,
+): Corner | undefined {
+  const ux = at.x - from.x;
+  const uy = at.y - from.y;
+  const turn = (to: Corner) => {
+    const vx = to.x - at.x;
+    const vy = to.y - at.y;
+    return Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+  };
+  const [best] = ways.toSorted((p, q) => turn(p) - turn(q));
+  if (best) {
+    ways.splice(ways.indexOf(best), 1);
+  }
+  return best;
 }
 
 /** Drop corners that lie on the line between their neighbours (within 1 mm). */

@@ -1,3 +1,4 @@
+// Modified from IFC Georeferencer by Bedrock.engineer (Apache-2.0) for IFC Georeferencer SG, 2026. See NOTICE.
 /* eslint-disable @typescript-eslint/no-explicit-any,
                   @typescript-eslint/no-unsafe-assignment,
                   @typescript-eslint/no-unsafe-member-access,
@@ -8,6 +9,7 @@ import {
   Handle,
   IFCIDENTIFIER,
   IFCLABEL,
+  IFCTEXT,
   IFCLENGTHMEASURE,
   IFCPROPERTYSET,
   IFCPROPERTYSINGLEVALUE,
@@ -18,6 +20,7 @@ import {
 } from "web-ifc";
 
 import { emitLog } from "#lib/log";
+import { parseEpsgCode } from "#modules/crs/parse";
 import type { HelmertParams } from "#modules/helmert/solve";
 import {
   lengthUnitNameForMetres,
@@ -119,7 +122,7 @@ export function readGeorefIfc2x3(
   if (rawProjectedCrs && rawProjectedCrs.name == null) {
     rawProjectedCrs.name = optionalPropertyString(mcProperties.TargetCRS);
   }
-  const onDiskScale = optionalPropertyNumber(mcProperties.Scale, 1);
+  const fileScale = optionalPropertyNumber(mcProperties.Scale, null);
   const onDiskXAbs = optionalPropertyNumber(mcProperties.XAxisAbscissa, 1);
   const onDiskXOrd = optionalPropertyNumber(mcProperties.XAxisOrdinate, 0);
   const onDiskE = optionalPropertyNumber(mcProperties.Eastings, 0);
@@ -133,9 +136,13 @@ export function readGeorefIfc2x3(
   // Resolve which one this file uses; see `resolveEpsetLengthUnit`.
   const epsetUnit = resolveEpsetLengthUnit({
     crsMapUnitLabel: rawProjectedCrs?.mapUnit ?? null,
-    onDiskScale,
+    onDiskScale: fileScale,
     ifcMetresPerUnit,
   });
+  // No Scale = just convert units, as on IFC4 (`readMapConversionScale`).
+  const onDiskScale =
+    fileScale ??
+    mapConversionUnitFactor(ifcMetresPerUnit, epsetUnit.metresPerUnit);
   if (epsetUnit.status === "recovered-from-scale") {
     emitLog({
       source: "worker",
@@ -221,7 +228,11 @@ function readRawProjectedCrsIfc2x3(
     geodeticDatum: optionalPropertyString(crsProperties.GeodeticDatum),
     verticalDatum: optionalPropertyString(crsProperties.VerticalDatum),
     mapProjection: optionalPropertyString(crsProperties.MapProjection),
-    mapZone: optionalPropertyString(crsProperties.MapZone),
+    mapZone: optionalPropertyString(
+      typeof crsProperties.MapZone === "number"
+        ? String(crsProperties.MapZone)
+        : crsProperties.MapZone,
+    ),
     mapUnit,
     // ePset has no malformed-shift problem (it's a free-form pset, not
     // an IfcSIUnit entity reference). Only two states: present or absent.
@@ -257,6 +268,7 @@ function readRawProjectedCrsIfc2x3(
  *     0.001) and would silently shift Eastings by metres if used raw —
  *     see `snapToKnownUnitFactor`. A snap that lands on the project unit
  *     IS the legacy convention, reported as the project-unit fallback.
+ *     With no Scale at all: metres, as IFC4 without a MapUnit.
  *  3. Project units — the pre-fix assumption, kept as the terminal
  *     fallback so legacy files keep reading identically.
  *
@@ -269,7 +281,7 @@ function readRawProjectedCrsIfc2x3(
  */
 function resolveEpsetLengthUnit(arguments_: {
   crsMapUnitLabel: string | null;
-  onDiskScale: number;
+  onDiskScale: number | null;
   ifcMetresPerUnit: number;
 }): {
   metresPerUnit: number;
@@ -294,6 +306,10 @@ function resolveEpsetLengthUnit(arguments_: {
     });
   }
 
+  if (onDiskScale === null) {
+    return { metresPerUnit: 1, status: "absent", unitName: "METRE" };
+  }
+
   const snapped = snapToKnownUnitFactor(ifcMetresPerUnit / onDiskScale);
   if (snapped != null && snapped !== ifcMetresPerUnit) {
     return {
@@ -316,7 +332,10 @@ function optionalPropertyString(v: unknown): string | null {
   return v;
 }
 
-function optionalPropertyNumber(v: unknown, fallback: number): number {
+function optionalPropertyNumber<T extends number | null>(
+  v: unknown,
+  fallback: T,
+): number | T {
   if (v == null) {
     return fallback;
   }
@@ -374,6 +393,13 @@ export function writeGeorefIfc2x3(
     throw new Error(message);
   }
 
+  // Its descriptive properties stay true only while the CRS stays the same.
+  const oldCrs = readGeorefIfc2x3(
+    ifcAPI,
+    modelID,
+    ifcMetresPerUnit,
+  ).rawProjectedCrs;
+  const kept = parseEpsgCode(oldCrs?.name) === epsgCode ? oldCrs : null;
   removeExistingGeorefIfc2x3(ifcAPI, modelID, projectID);
 
   // Reuse the project's OwnerHistory; don't fabricate a new one.
@@ -405,6 +431,19 @@ export function writeGeorefIfc2x3(
     projectedCrsProperties.push(
       property(ifcAPI, modelID, "VerticalDatum", IFCIDENTIFIER, verticalDatum),
     );
+  }
+  // Types as in IFC4's IfcProjectedCRS.
+  for (const [name, type, value] of [
+    ["Description", IFCTEXT, kept?.description],
+    ["GeodeticDatum", IFCIDENTIFIER, kept?.geodeticDatum],
+    ["MapProjection", IFCIDENTIFIER, kept?.mapProjection],
+    ["MapZone", IFCIDENTIFIER, kept?.mapZone],
+  ] as const) {
+    if (value) {
+      projectedCrsProperties.push(
+        property(ifcAPI, modelID, name, type, value),
+      );
+    }
   }
   const projectedCrsPset = buildPset(
     ifcAPI,
@@ -532,6 +571,10 @@ function* iterateHostPsets(
   for (let index = 0; index < relIds.size(); index++) {
     const relID = relIds.get(index);
     const rel = ifcAPI.GetLine(modelID, relID, false);
+    // Deleted by an earlier save in this session, but still in the type index.
+    if (!rel) {
+      continue;
+    }
     const related = Array.isArray(rel.RelatedObjects) ? rel.RelatedObjects : [];
     const hostID = hostIDs.find((id) =>
       related.some((o: any) => expressIDOf(o) === id),

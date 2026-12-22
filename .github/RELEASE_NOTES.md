@@ -1,10 +1,17 @@
-First public release of **IFC Georeferencer SG**: check, and if you choose, fix the georeferencing of an IFC model for a Singapore CORENET X submission. Runs in your browser; your model never leaves your computer.
+Fixes from a full review of the app. **If you use 1.0.0, switch to this version**: 1.0.0 doubled every apostrophe in the IFC file each time it saved. If a file you saved with 1.0.0 has names with doubled apostrophes, go back to the original export and save it again with this version.
 
-**Open the app:** https://sg-bim-tools.github.io/ifc-georeferencer-sg/
+**Open the app:** https://sg-bim-tools.github.io/ifc-georeferencer-sg/ (runs in your browser; your model never leaves your computer)
+
+### What's new
+- **Saving:** apostrophes stay as they are; saving an IFC2X3 file twice works; CRS details are kept; cut-off or non-IFC files are refused instead of hanging.
+- **Fix:** adds EPSG:3414 when the `IfcSite` is already in Singapore and there is no `IfcMapConversion` (nothing moves). Refuses when `Scale` is not plain unit conversion, because the `IfcSite` would land off.
+- **Survey points:** exact fit at any rotation, works with 2 points, and says when their distances don't match.
+- **Map:** outlines of stacked or side-by-side site boundary solids are right; saved map images show the axes and markers; going from 3D back to 2D returns to the model.
+- **Sidebar:** tabbing no longer rounds values, small errors no longer close the model, a CRS that doesn't cover the site is refused, and the advice texts are clearer.
 
 ![Check mode](https://github.com/sg-bim-tools/ifc-georeferencer-sg/raw/main/docs/screenshots/02-check.jpg)
 
-### What it does
+### What the app does
 - **Check (default):** pass / fail for the CORENET X georeferencing rules: one `IfcSite` only, `IfcProjectedCRS` is SVY21 / EPSG:3414, a `SITEBOUNDARY` exists, the `IfcSite` placement lands in Singapore. The file is not changed.
 - **Fix (opt-in):** writes the SVY21 easting, northing, height and rotation onto the `IfcSite` placement, names EPSG:3414 and zeroes `IfcMapConversion`. Refuses, file unchanged, when it can't do this safely.
 - **Site & lot:** matches the `SITEBOUNDARY` against SLA land lots and shows the URA Master Plan 2025 land use and plot ratio (indicative only).

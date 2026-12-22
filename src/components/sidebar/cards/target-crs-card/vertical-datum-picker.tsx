@@ -24,11 +24,8 @@ import {
 import { TriangleDownIcon } from "@radix-ui/react-icons";
 
 interface VerticalDatumPickerProps {
-  /** Seed for the input on mount. Subsequent prop changes are ignored —
-   * the picker owns its input state for its lifetime. File loads remount
-   * the entire Workspace (via `key={fileName}`), which gives this picker a
-   * fresh mount with the new initial value. */
-  initialValue: string | null;
+  /** The active datum. The input follows it when it changes from outside. */
+  value: string | null;
   /** Fires when the user commits a value (Enter / blur / dropdown select).
    * Empty/whitespace-only input becomes null. */
   onCommit: (value: string | null) => void;
@@ -50,12 +47,17 @@ interface VerticalDatumPickerProps {
  * Empty input means "leave VerticalDatum unset".
  */
 export function VerticalDatumPicker({
-  initialValue,
+  value,
   onCommit,
   showMissingHint,
 }: VerticalDatumPickerProps) {
   const allOptions = useManifestSnapshot().vertical;
-  const [input, setInput] = useState(() => initialValue ?? "");
+  const [input, setInput] = useState(value ?? "");
+  const [seenValue, setSeenValue] = useState(value);
+  if (value !== seenValue) {
+    setSeenValue(value);
+    setInput(value ?? "");
+  }
 
   const items = useMemo(
     () => filterVerticalDatumOptions(input, allOptions),
@@ -90,7 +92,7 @@ export function VerticalDatumPicker({
 
   const isMissing =
     showMissingHint &&
-    (initialValue === null || initialValue.trim().length === 0);
+    (value === null || value.trim().length === 0);
 
   return (
     <div className="mt-3 flex flex-col gap-1">
@@ -114,13 +116,13 @@ export function VerticalDatumPicker({
         {isMissing && (
           <Text className="text-[11px] text-amber-700 dark:text-amber-300" slot="description">
             Horizontal CRS alone is ambiguous in 3D contexts. Pick a vertical
-            datum, or switch to a compound CRS (e.g. EPSG:6927).
+            datum.
           </Text>
         )}
 
         <Group className="flex items-center rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 transition-[border-color] duration-150 focus-within:border-accent-600 dark:focus-within:border-accent-400 focus-within:ring-1 focus-within:ring-accent-600 dark:focus-within:ring-accent-400">
           <Input
-            placeholder="e.g. EPSG:5709"
+            placeholder="e.g. EPSG:6916"
             className="w-full min-w-0 bg-transparent px-2 py-1 font-mono text-sm outline-none"
             onBlur={() => {
               commitValue(input);

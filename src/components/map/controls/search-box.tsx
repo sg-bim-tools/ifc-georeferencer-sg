@@ -90,6 +90,9 @@ export function SearchBox({ mapRef }: SearchBoxProps) {
           // eslint-disable-next-line @typescript-eslint/no-deprecated
           onSelectionChange={handleSelect}
           allowsCustomValue
+          // The list only opens on a keystroke, before OneMap has answered:
+          // without this, search-as-you-type never showed its hits.
+          allowsEmptyCollection={provider === "onemap"}
           menuTrigger="input"
           aria-label="Search address, place, or postcode"
           className="min-w-0 flex-1"

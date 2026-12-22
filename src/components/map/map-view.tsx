@@ -1,6 +1,8 @@
 // Modified from IFC Georeferencer by Bedrock.engineer (Apache-2.0) for IFC Georeferencer SG, 2026. See NOTICE.
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
+  useEffect,
+  useEffectEvent,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -261,7 +263,8 @@ export function MapView({
           return;
         }
 
-        frameCamera(map, signals, { duration: 100 });
+        // Still levelling after 3D: finish that too.
+        frameCamera(map, signals, { duration: 100, flat: map.isEasing() });
       },
       flyToSite(site) {
         const map = mapRef.current;
@@ -287,6 +290,23 @@ export function MapView({
     heightInModel: siteFormParameters !== null,
     modelEpoch,
   });
+  // The switch back to 2D frames the model. After `useThreeDLayer`: its own
+  // effect levels the camera first, which would cancel an earlier framing.
+  const frameOnFlatRef = useRef(false);
+  const frameFlat = useEffectEvent(() => {
+    if (mapRef.current) {
+      frameCamera(mapRef.current, overlaySignals, {
+        duration: 600,
+        flat: true,
+      });
+    }
+  });
+  useEffect(() => {
+    if (effectiveView === "2d" && frameOnFlatRef.current) {
+      frameOnFlatRef.current = false;
+      frameFlat();
+    }
+  }, [effectiveView]);
   // Dark theme swaps OneMap Default for OneMap Night (the picker keeps
   // showing the user's own choice) and darkens the building blocks.
   const theme = useResolvedTheme();
@@ -322,12 +342,7 @@ export function MapView({
                 setView(next);
                 // 3D's initial placement flyTo may have moved the camera
                 // while 2D was hidden; reframe to current overlays on return.
-                if (next === "2d") {
-                  const map = mapRef.current;
-                  if (map) {
-                    frameCamera(map, overlaySignals, { duration: 600 });
-                  }
-                }
+                frameOnFlatRef.current = next === "2d";
               }}
             />,
             portals.viewToggle,
@@ -373,7 +388,11 @@ export function MapView({
                 if (!map) {
                   return;
                 }
-                frameCamera(map, overlaySignals, { duration: 600 });
+                frameCamera(map, overlaySignals, {
+                  duration: 600,
+                  // Still levelling after 3D: finish that too.
+                  flat: effectiveView === "2d" && map.isEasing(),
+                });
               }}
             />,
             portals.zoomToModel,

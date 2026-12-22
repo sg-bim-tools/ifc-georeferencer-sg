@@ -224,7 +224,7 @@ export function SurveyPointsCard({
 
           <p>
             With ≥2 points the fit absorbs the projection's combined scale
-            factor (~0.9999 in RDNew, down to 0.9996 at UTM zone edges) into{" "}
+            factor (~1.0000 in SVY21, down to 0.9996 at UTM zone edges) into{" "}
             <code>Scale</code>, so you can paste raw surveyor coordinates
             without pre-reducing ground distances to grid.
           </p>
@@ -349,6 +349,7 @@ export function SurveyPointsCard({
           points={lastFitPoints}
           params={currentParams}
           crsUnitShort={crsUnit.short}
+          crsMetresPerUnit={activeCrs?.metresPerUnit ?? 1}
         />
       )}
     </div>

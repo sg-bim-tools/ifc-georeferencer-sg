@@ -18,12 +18,17 @@ export const CHECK_LABELS: Record<CorenetCheckId, string> = {
 export const SINGLE_SITE_TIP = "There shall only be 1 IfcSite in the model.";
 
 /** When the IfcSite lacks the E/N that the model's geometry already has. */
-export const REEXPORT_ADVICE =
+const REEXPORT_ADVICE =
   "CORENET X reads the IfcSite placement, so the IfcSite must carry the SVY21 E/N. Enable Shared Coordinates in Revit's IFC export so E/N reach the IfcSite.";
+
+/** The IfcSite carries map coordinates and the CRS is wrong or missing. */
+export const REEXPORT_CRS_ADVICE =
+  "Re-export with SVY21 (EPSG:3414) as the CRS, then load the new file.";
 
 /** Refusal notice text, except no-map-conversion (it has links). */
 export function refusalText(
   error: Exclude<SitePlacementFixError, { kind: "no-map-conversion" }>,
+  siteIsPlaced = false,
 ): { lead: string; text: string; steps: Array<string> } {
   switch (error.kind) {
     case "multiple-sites": {
@@ -44,7 +49,20 @@ export function refusalText(
       return {
         lead: `CRS is ${error.name ?? "unnamed"},`,
         text: " not SVY21.",
-        steps: ["Set Target CRS to 3414 and download, then come back to Fix."],
+        steps: [
+          siteIsPlaced
+            ? REEXPORT_CRS_ADVICE
+            : "Set Target CRS to 3414 and download, then come back to Fix.",
+        ],
+      };
+    }
+    case "scale-not-one": {
+      return {
+        lead: `Scale is ${Number(error.scale.toPrecision(7))}, not 1.`,
+        text: ` CORENET X reads only the IfcSite, which would land ${error.shiftMetres.toFixed(error.shiftMetres < 1 ? 3 : 1)} m off.`,
+        steps: [
+          "In Rotation & scale, set Scale to 1. In Check, press Download georeferenced IFC, then come back to Fix.",
+        ],
       };
     }
     case "unsupported-scaled-map-conversion": {
@@ -71,9 +89,9 @@ export function refusalText(
     case "site-already-in-sg": {
       return {
         lead: "IfcSite already has Singapore E/N",
-        text: " and IfcMapConversion also moves the model. Fix would move it twice.",
+        text: " and the file has an IfcMapConversion or IfcRigidOperation on top. Fix could move the model twice.",
         steps: [
-          "Fix the export so only one of them carries the E/N, then load the new file.",
+          "Fix the export so only the IfcSite carries the E/N, then load the new file.",
         ],
       };
     }

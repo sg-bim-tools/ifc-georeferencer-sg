@@ -260,8 +260,7 @@ export async function readMetadata(modelID: number): Promise<IfcMetadata> {
  * IfcMapConversion is the real transform, not a Revit placeholder — the
  * IfcSite placement carries the position. Read it as the existing georef so
  * the model shows in place (the footprint already holds E/N) and the
- * baked-origin repair, which would move the offset back into
- * IfcMapConversion, stays quiet. Any other placeholder is read as before.
+ * baked-origin notice stays quiet. Any other placeholder is read as before.
  */
 function readCorenetSiteForm(
   georef: GeorefRead,
@@ -438,17 +437,13 @@ function readLengthUnit(ifcAPI: IfcAPI, modelID: number, project: any): string {
       continue;
     }
     // IfcSIUnit: combine optional Prefix + Name -> e.g. MILLI + METRE -> MILLIMETRE.
+    // IfcConversionBasedUnit has no Prefix, so its Name is used as is.
     // web-ifc wraps enums as `{type, value}` — without rawValue we'd get
     // `[object Object][object Object]` and fall through to METRE.
     if (unit.Name) {
       const prefix = rawValue(unit.Prefix) ?? "";
       const name = rawValue(unit.Name) ?? "";
       return `${String(prefix)}${String(name)}`;
-    }
-    // IfcConversionBasedUnit: use Name directly.
-    const name = rawValue(unit.Name);
-    if (typeof name === "string") {
-      return name;
     }
   }
   return "METRE";

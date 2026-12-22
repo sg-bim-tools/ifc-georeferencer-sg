@@ -14,19 +14,15 @@ export {
 export { extractMeshes, type MeshExtract } from "./meshes";
 export { extractSpaces, type SpaceExtract } from "./spaces";
 export {
-  type ActiveCoordinateOperation,
   checkCorenet,
   type CorenetCheck,
   type CorenetCheckId,
   type CorenetCheckResult,
   type CorenetFixError,
   type CorenetFixPlan,
-  type CorenetFixPlanOutcome,
   fixCorenetSitePlacement,
   planCorenetSitePlacementFix,
-  type SitePose,
   type SitePlacementFixError,
-  type SitePlacementFixOutcome,
   type SitePlacementFixSummary,
   type ExistingGeoref,
   type MapConversionStatus,

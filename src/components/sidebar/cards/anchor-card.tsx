@@ -30,7 +30,7 @@ interface AnchorCardProps {
   /**
    * If non-null, the map-click pick is disabled because committing a
    * WGS84-derived value through degraded transforms would produce a
-   * ~170 m–wrong survey point. See docs/crs-datum-grids.md (Q11).
+   * ~170 m–wrong survey point.
    */
   pickBlockedReason?: string | null;
   /**

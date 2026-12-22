@@ -22,6 +22,8 @@ const degrees = (value: number) =>
  */
 export function FixPreview({ filename, plan, checks }: FixPreviewProps) {
   const { site } = plan;
+  // The IfcSite already holds the position: Fix only names the CRS.
+  const movesNothing = plan.rootPlacementsMoved === 0;
   const stillFailing = predictChecksAfterFix(checks, plan).filter(
     (check) => !check.pass,
   );
@@ -66,13 +68,15 @@ export function FixPreview({ filename, plan, checks }: FixPreviewProps) {
           {rows.map(([label, now, after]) => (
             <Row key={label} label={label} now={now} after={after} />
           ))}
-          <span>TrueNorth</span>
+          <span>{movesNothing ? "CRS" : "TrueNorth"}</span>
           <span className="col-span-2 text-right">
-            turns {degrees(plan.rotation)} with it
+            {movesNothing
+              ? "named EPSG:3414"
+              : `turns ${degrees(plan.rotation)} with it`}
           </span>
           <span>IfcMapConversion</span>
           <span className="col-span-2 text-right">
-            offsets → 0, keeps EPSG:3414
+            {movesNothing ? "zero offsets" : "offsets → 0, keeps EPSG:3414"}
           </span>
         </div>
         <p>

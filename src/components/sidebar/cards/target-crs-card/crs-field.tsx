@@ -36,8 +36,7 @@ type FlatRow =
  * what CORENET X expects.
  */
 const FEATURED_CODES: ReadonlyArray<number> = [
-  3414, //  SVY21 / Singapore TM (horizontal only)
-  6927, //  SVY21 / Singapore TM + SHD height (compound)
+  3414, //  SVY21 / Singapore TM
   32_648, // WGS 84 / UTM zone 48N
   3857, //  WGS 84 / Pseudo-Mercator (web maps)
 ];
@@ -50,11 +49,8 @@ const FEATURED_CODES: ReadonlyArray<number> = [
 const MAX_RESULTS = 50;
 
 interface CrsFieldProps {
-  /** Seed for the input on mount. Subsequent prop changes are ignored —
-   * the field owns its input state for its lifetime. File loads remount
-   * the entire Workspace (via `key={fileName}`), which gives this field a
-   * fresh mount with the new initial code. */
-  initialCode: string;
+  /** The active code. The input follows it when it changes from outside. */
+  code: string;
   /** Fires when the user commits a new EPSG code (Enter / blur / dropdown
    * select). Numeric-validated locally before propagating. */
   onCommit: (code: string) => void;
@@ -64,14 +60,14 @@ interface CrsFieldProps {
  * Self-contained EPSG-code combobox. Owns the local input + commit flow
  * (via `useCrsCommit`) and reads the manifest snapshot directly.
  */
-export function CrsField({ initialCode, onCommit }: CrsFieldProps) {
+export function CrsField({ code, onCommit }: CrsFieldProps) {
   const {
     input,
     syntaxError,
     onInputChange,
     onCommit: handleCommit,
     onSelect,
-  } = useCrsCommit(initialCode, onCommit);
+  } = useCrsCommit(code, onCommit);
 
   const { compound, projected, featured } = useCrsManifest(FEATURED_CODES);
   const manifestEmpty = compound.length === 0 && projected.length === 0;
@@ -94,7 +90,7 @@ export function CrsField({ initialCode, onCommit }: CrsFieldProps) {
       flat.push({
         kind: "header",
         id: "header-compound",
-        title: "Compound (recommended for 3D)",
+        title: "Compound",
       });
       for (const item of compoundResult.items) {
         flat.push({ ...item, id: item.code });
@@ -119,6 +115,10 @@ export function CrsField({ initialCode, onCommit }: CrsFieldProps) {
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Enter") {
       event.preventDefault();
+      // A highlighted suggestion is picked by the ComboBox itself.
+      if (event.currentTarget.getAttribute("aria-activedescendant")) {
+        return;
+      }
       handleCommit(input);
     }
   }

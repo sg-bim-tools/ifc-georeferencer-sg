@@ -107,6 +107,8 @@ body {
    attribution line (https://www.onemap.gov.sg/docs/maps/). */
 .maplibregl-ctrl-attrib img {
   display: inline;
+  width: 20px;
+  height: 20px;
 }
 /* Long credits (the Lots open-data notice, 3D Buildings) wrap instead of
    spreading over the scale bar: it sits 10 px in and is at most 100 px wide. */

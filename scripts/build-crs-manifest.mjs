@@ -1,3 +1,4 @@
+// Modified from IFC Georeferencer by Bedrock.engineer (Apache-2.0) for IFC Georeferencer SG, 2026. See NOTICE.
 // Build the static CRS index shipped with the app.
 //
 // Reads epsg-index (a frozen snapshot of the EPSG dataset) and emits a
@@ -21,13 +22,12 @@
 //
 // CRS_OVERRIDES — for grid-distorted national CRSs whose epsg-index proj4
 // strings give bad accuracy. Applied to matching entries before emit.
-// See docs/crs-datum-grids.md for the full rationale and accuracy
-// measurements. Adding a new override:
+// Adding a new override:
 //   1. Edit CRS_OVERRIDES below.
-//   2. `npm run build:manifest`.
+//   2. `npm run build:crs`.
 //   3. `python3 scripts/generate-crs-fixtures.py --crs <code>` to refresh
 //      the verification fixture.
-//   4. Commit all three files.
+//   4. Commit this script and the fixture (crs-index.json is generated).
 
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";

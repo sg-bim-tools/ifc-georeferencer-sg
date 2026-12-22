@@ -1,3 +1,4 @@
+// Modified from IFC Georeferencer by Bedrock.engineer (Apache-2.0) for IFC Georeferencer SG, 2026. See NOTICE.
 import type { CrsDef } from "#modules/crs";
 import {
   type HelmertError,
@@ -101,7 +102,7 @@ export function createHelmertSolver({
     });
 
     if (solved.isErr()) {
-      onError(helmertErrorMessage(solved.error.kind));
+      onError(helmertErrorMessage(solved.error, request.mode));
       return;
     }
 
@@ -134,13 +135,19 @@ export function createHelmertSolver({
   return solve;
 }
 
-function helmertErrorMessage(kind: HelmertError["kind"]): string {
-  switch (kind) {
+function helmertErrorMessage(
+  error: HelmertError,
+  mode: SolveRequest["mode"],
+): string {
+  switch (error.kind) {
     case "no-points": {
       return "No survey points provided.";
     }
     case "collinear-points": {
-      return "Survey points are coincident or all on a line in XY. Provide points spread in two horizontal directions.";
+      return "The survey points are at the same place or all on one line. Spread them out.";
+    }
+    case "distance-mismatch": {
+      return `${mode === "ignore-existing" ? "The two points" : "The IfcSite and your point"} are ${error.local.toFixed(2)} m apart in the model but ${error.target.toFixed(2)} m apart on the map. Check them for typos.`;
     }
     case "solver-diverged": {
       return "Solver did not converge — check your survey points for typos or wildly off values.";

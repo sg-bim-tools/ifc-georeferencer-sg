@@ -52,7 +52,7 @@ export const LOT_COLOURS = {
 /** Glyphs for the only text layer (lot numbers): OpenFreeMap's public fonts
  *  (CORS *, checked 2026-12-03). The basemaps are raster, so nothing else
  *  draws text and nothing else changes. */
-export const MAP_GLYPHS_URL =
+const MAP_GLYPHS_URL =
   "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
 
 /** Narrow `LayerSpecification` to layers that carry a source reference. */

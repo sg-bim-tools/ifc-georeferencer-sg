@@ -67,13 +67,13 @@ export function TargetCrsCard({
         </>
       }
     >
-      <CrsField initialCode={epsgCode} onCommit={onChange} />
+      <CrsField code={epsgCode} onCommit={onChange} />
 
       <LookupDisplay state={crsState} />
 
       {showVerticalDatum && (
         <VerticalDatumPicker
-          initialValue={verticalDatum}
+          value={verticalDatum}
           onCommit={onVerticalDatumChange}
           showMissingHint={needsVerticalDatumHint(crsState.def.code)}
         />
@@ -185,7 +185,7 @@ interface AccuracyBadgeProps {
  * Per-CRS accuracy strip rendered under the name/area in the CRS card.
  * The single source of truth users consult when something else (Save
  * button, anchor picker, search) is disabled — so disabled-elsewhere
- * tooltips can point back here. See docs/crs-datum-grids.md.
+ * tooltips can point back here.
  */
 function AccuracyBadge({ def }: AccuracyBadgeProps) {
   const { accuracy } = def;

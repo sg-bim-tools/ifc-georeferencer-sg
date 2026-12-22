@@ -1,9 +1,10 @@
-import { useReducer } from "react";
+// Modified from IFC Georeferencer by Bedrock.engineer (Apache-2.0) for IFC Georeferencer SG, 2026. See NOTICE.
+import { useReducer, useState } from "react";
 import type { Key } from "react-aria-components";
 
 interface State {
   input: string;
-  /** Last value propagated up via `onCommit`. Initialised from `initialCode`
+  /** Last value propagated up via `onCommit`. Initialised from `code`
    * since that's already what the parent has. Used to skip duplicate commits
    * (most often a blur where the input matches the current value) and as
    * the revert target when the user types non-numeric input. */
@@ -51,13 +52,9 @@ export interface UseCrsCommit {
 }
 
 /**
- * Owns the local text-input state for the target-CRS combobox. `initialCode`
- * seeds the reducer once on mount; later changes to the prop are *not*
- * tracked here. The parent (TargetCrsCard) forces a fresh mount via
- * `key={epsgCode}` whenever the external value changes — that's the only
- * "external sync" we need, and it removes a whole class of two-timeline
- * sync bugs (notably the latent one where `committedManually` was reset
- * immediately after every successful manual commit).
+ * Owns the local text-input state for the target-CRS combobox. `code` is the
+ * parent's value: it seeds the input, and the input follows when the parent
+ * changes it (sidecar import, Fix, Reset to file).
  *
  * On commit (Enter / blur / dropdown select) a numeric input propagates
  * up via `onCommit`; non-digit input is rejected locally. Resolution
@@ -65,10 +62,15 @@ export interface UseCrsCommit {
  * at the workspace level and the card renders its `CrsLookupState`.
  */
 export function useCrsCommit(
-  initialCode: string,
+  code: string,
   onCommit: (code: string) => void,
 ): UseCrsCommit {
-  const [state, dispatch] = useReducer(reducer, initialCode, initState);
+  const [state, dispatch] = useReducer(reducer, code, initState);
+  const [seenCode, setSeenCode] = useState(code);
+  if (code !== seenCode) {
+    setSeenCode(code);
+    dispatch({ type: "commit", code });
+  }
 
   function onInputChange(value: string) {
     dispatch({ type: "input-changed", value });

@@ -161,8 +161,7 @@ function createMarkerElement(
   label.style.color = MARKER_FG;
   label.style.whiteSpace = "nowrap";
   // White halo for legibility against busy basemaps — stronger than a soft
-  // shadow because the labels sit over satellite/aerial imagery, not just
-  // the toned-down BRT.
+  // shadow because the labels can sit over any basemap.
   label.style.textShadow = [
     "-1px -1px 0 #fff",
     "1px -1px 0 #fff",
@@ -364,14 +363,16 @@ function syncSpaces(
  * Used on first appearance and by the "zoom to model" button.
  *
  * `duration: 0` (default) is instant — fits the on-load case. The button
- * passes a non-zero duration to animate.
+ * passes a non-zero duration to animate. `flat` also levels the camera and
+ * turns north up (leaving 3D).
  */
 export function frameCamera(
   map: MlMap,
   signals: MapOverlaySignals,
-  options: { duration?: number } = {},
+  options: { duration?: number; flat?: boolean } = {},
 ): void {
   const duration = options.duration ?? 0;
+  const level = options.flat ? { pitch: 0, bearing: 0 } : {};
   const target = frameTarget(signals);
 
   if (target?.kind === "bounds") {
@@ -380,7 +381,7 @@ export function frameCamera(
     // context. 18 keeps the building plus its immediate neighbours in view.
     map.fitBounds(
       new maplibregl.LngLatBounds(target.southWest, target.northEast),
-      { padding: 40, duration, maxZoom: 18 },
+      { padding: 40, duration, maxZoom: 18, ...level },
     );
     return;
   }
@@ -389,9 +390,9 @@ export function frameCamera(
   // present, otherwise the IfcSite reference.
   if (target?.kind === "center") {
     if (duration === 0) {
-      map.jumpTo({ center: target.center, zoom: 17 });
+      map.jumpTo({ center: target.center, zoom: 17, ...level });
     } else {
-      map.flyTo({ center: target.center, zoom: 17, duration });
+      map.flyTo({ center: target.center, zoom: 17, duration, ...level });
     }
   }
 }

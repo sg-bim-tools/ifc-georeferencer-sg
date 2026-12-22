@@ -2,9 +2,8 @@
  * OneMap basemaps (Singapore Land Authority). Raster XYZ, EPSG:3857.
  * Docs + terms: https://www.onemap.gov.sg/docs/maps/ (read 2026-12-02):
  * "by using our base map services, you MUST include the OneMap logo and
- * attribution". The attribution below is their exact HTML; MapLibre's
- * sanitizer keeps the <img> (it only drops <script>, on* attributes and
- * javascript:/data: URLs).
+ * attribution". The attribution below is their exact HTML. MapLibre's
+ * sanitizer keeps the <img> but drops its style, so index.css sizes it.
  */
 
 import type { RasterLayerSpecification } from "maplibre-gl";
@@ -43,15 +42,15 @@ export const ONEMAP_LANDLOT = oneMap(
   "onemap-landlot",
   "OneMap Land lots",
 );
-/** Dark-theme twin of OneMap Default: shown automatically in dark mode, not
- *  listed in the basemap picker (see `effectiveBasemap` in registry.ts). */
 /** Turns OneMap Night's navy into charcoal (values tuned on screen against
  *  the user's reference, 2026-12-03). */
-export const ONEMAP_NIGHT_PAINT = {
+const ONEMAP_NIGHT_PAINT = {
   "raster-saturation": -1,
   "raster-brightness-max": 0.8,
   "raster-contrast": 0.1,
 } as const;
+/** Dark-theme twin of OneMap Default: shown automatically in dark mode, not
+ *  listed in the basemap picker (see `effectiveBasemap` in registry.ts). */
 export const ONEMAP_NIGHT = oneMap(
   "Night",
   "onemap-night",

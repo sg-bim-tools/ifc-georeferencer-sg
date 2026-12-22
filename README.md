@@ -29,8 +29,9 @@ SVY21 (EPSG:3414). This tool opens an IFC file and shows where it stands.
   the shift twice. `TrueNorth` turns with the model, so nothing moves in the
   real world. Fix mode refuses (and leaves the file unchanged) when it
   cannot do this safely, for example with more than one `IfcSite`, an
-  IFC2X3 file, or a model whose `IfcSite` or `SITEBOUNDARY` already has
-  Singapore coordinates (applying the offset again would move it twice).
+  IFC2X3 file, a `Scale` that is not plain unit conversion, or an offset on
+  top of an `IfcSite` or `SITEBOUNDARY` that already has Singapore
+  coordinates (applying it would move the model twice).
 - **See it in place.** The site outline (from `SITEBOUNDARY` /
   `SITECOVERAGE`) on a OneMap basemap, or a 3D view of the model.
 - **Find a place.** Search Singapore postal codes and buildings.

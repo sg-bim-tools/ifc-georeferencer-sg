@@ -1,6 +1,5 @@
+// Modified from IFC Georeferencer by Bedrock.engineer (Apache-2.0) for IFC Georeferencer SG, 2026. See NOTICE.
 import { ok, err, type Result } from "neverthrow";
-import { levenbergMarquardt } from "ml-levenberg-marquardt";
-import { z } from "zod";
 
 /**
  * # Unit policy
@@ -46,7 +45,7 @@ export interface HelmertParams {
    *
    * `solveHelmertJoint` sets all three equal (used on pre-4.3, where a single
    * isotropic Scale is what the schema can carry). `solveHelmertSplit` sets
-   * `xScale = yScale` from the horizontal LM and `zScale = 1` (used on 4.3,
+   * `xScale = yScale` from the horizontal fit and `zScale = 1` (used on 4.3,
    * where `IfcMapConversionScaled` can faithfully encode the asymmetry).
    */
   xScale: number;
@@ -84,18 +83,20 @@ export interface SolveRequest {
 export type HelmertError =
   | { kind: "no-points" }
   | { kind: "collinear-points" }
+  /** Exactly two points, whose distance (metres) differs by more than 1 %. */
+  | { kind: "distance-mismatch"; local: number; target: number }
   | { kind: "solver-diverged" };
 
 /**
  * Two solver entry points, picked by the caller based on what the file's
  * schema can faithfully encode:
  *
- * - **`solveHelmertJoint`** (used on pre-4.3): joint isotropic L-M fit
+ * - **`solveHelmertJoint`** (used on pre-4.3): joint isotropic fit
  *   over `(S, θ, E, N, H)` with `Z' = S·z + H`. Sets all three scale
  *   axes equal. The chosen `(S, H)` is co-optimal for the model the
  *   single-Scale schema actually encodes — no round-trip drift.
  *
- * - **`solveHelmertSplit`** (used on IFC 4.3): horizontal-only L-M fit
+ * - **`solveHelmertSplit`** (used on IFC 4.3): horizontal-only fit
  *   over `(S, θ, E, N)` with `Z' = z + H`, `H = mean(t.z − z)` closed-form.
  *   Sets `xScale = yScale = horizontal S`, `zScale = 1`. Geodesically
  *   correct: horizontal CSF doesn't pollute Z. Faithfully encodable on 4.3
@@ -115,8 +116,7 @@ export type HelmertError =
  *
  * With exactly 1 point pair both branches fall back to a closed-form
  * single-point solver: `S = 1`, θ from the IFC TrueNorth direction,
- * translation derived directly. See `docs/helmert-scale-handling.md` for
- * the full design rationale.
+ * translation derived directly.
  */
 
 export interface SolverContext {
@@ -256,7 +256,7 @@ export function buildPointList(source: SurveySource): Array<PointPair> {
 }
 
 /**
- * Joint isotropic 5-parameter L-M fit. Used on schemas that can only carry
+ * Joint isotropic 5-parameter fit. Used on schemas that can only carry
  * one Scale field (IFC4 / 4 ADD2 / 2X3). Sets `xScale = yScale = zScale =
  * fitted S`. The chosen `(S, H)` is co-optimal for `Z' = S·z + H` — the
  * model the file actually encodes — so save → re-read has no drift.
@@ -274,15 +274,16 @@ export function solveHelmertJoint(
     return ok(solveSinglePointFallback(first, context));
   }
 
-  if (isXyRankDeficient([first, ...rest])) {
-    return err({ kind: "collinear-points" });
+  const layoutError = checkLayout(points);
+  if (layoutError) {
+    return err(layoutError);
   }
 
-  return solveLeastSquaresJoint([first, ...rest], context);
+  return solveLeastSquares(points, "joint");
 }
 
 /**
- * Split fit: horizontal-only 4-parameter L-M for `(S, θ, E, N)` plus
+ * Split fit: horizontal-only 4-parameter fit for `(S, θ, E, N)` plus
  * closed-form `H = mean(t.z − z)` for vertical. Used on IFC 4.3, where
  * `IfcMapConversionScaled` can carry the asymmetry (`xScale = yScale =
  * fitted horizontal S`, `zScale = 1`). Geodesically clean: the projection's
@@ -301,11 +302,33 @@ export function solveHelmertSplit(
     return ok(solveSinglePointFallback(first, context));
   }
 
-  if (isXyRankDeficient([first, ...rest])) {
-    return err({ kind: "collinear-points" });
+  const layoutError = checkLayout(points);
+  if (layoutError) {
+    return err(layoutError);
   }
 
-  return solveLeastSquaresSplit([first, ...rest], context);
+  return solveLeastSquares(points, "split");
+}
+
+/**
+ * Two points are enough for a fit, but always fit exactly: a typo would turn
+ * into a wrong scale with zero residuals. So their distance must agree within
+ * 1 % (a map projection changes it far less in Singapore). Three or more
+ * points must not lie on a line.
+ */
+function checkLayout(points: ReadonlyArray<PointPair>): HelmertError | null {
+  const [a, b] = points;
+  if (points.length !== 2 || !a || !b) {
+    return isXyRankDeficient(points) ? { kind: "collinear-points" } : null;
+  }
+  const local = Math.hypot(b.local.x - a.local.x, b.local.y - a.local.y);
+  const target = Math.hypot(b.target.x - a.target.x, b.target.y - a.target.y);
+  if (local < 1e-3) {
+    return { kind: "collinear-points" };
+  }
+  return Math.abs(target / local - 1) > 0.01
+    ? { kind: "distance-mismatch", local, target }
+    : null;
 }
 
 /**
@@ -321,7 +344,7 @@ export function solveHelmertSplit(
  * centred local XY. Rank-deficient ⇔ smaller eigenvalue is negligible
  * relative to the larger.
  */
-function isXyRankDeficient(points: Array<PointPair>): boolean {
+function isXyRankDeficient(points: ReadonlyArray<PointPair>): boolean {
   let sumX = 0;
   let sumY = 0;
 
@@ -396,171 +419,71 @@ export function solveSinglePointFallback(
 }
 
 /**
- * `levenbergMarquardt` returns `parameterValues: number[]` — typed as
- * possibly sparse and unbounded. Zod tuples check arity, definedness, and
- * finiteness in one safeParse, bridged to neverthrow below.
+ * Closed-form least-squares similarity fit. With both point sets centred on
+ * their means, θ comes from the summed XY dot and cross products and S from
+ * the ratio of the matching sums, so any rotation is found exactly, however
+ * far it is from TrueNorth, and S is never negative.
+ *
+ * `joint`: one S for all axes (`Z' = S·z + H`), so Z also counts towards S.
+ * `split`: S from XY only, `Z' = z + H`.
  */
-const number = z.number();
-const HorizontalParametersSchema = z.tuple([number, number, number, number]);
-const JointParametersSchema = z.tuple([number, number, number, number, number]);
-
-/**
- * Joint isotropic 5-parameter L-M fit: `(S, θ, E, N, H)` over
- * `Z' = S·z + H`. ml-levenberg-marquardt is curve-fitting shaped (one
- * scalar `f(params)(x)` against a y-array), so we index each scalar
- * equation with `index = i*3 + k`, `k ∈ {0, 1, 2}` selecting X', Y', Z'.
- */
-function solveLeastSquaresJoint(
-  points: readonly [PointPair, ...Array<PointPair>],
-  context: SolverContext,
+function solveLeastSquares(
+  points: ReadonlyArray<PointPair>,
+  kind: "joint" | "split",
 ): Result<HelmertParams, HelmertError> {
-  const xData: Array<number> = [];
-  const yData: Array<number> = [];
+  const local = meanOf(points.map((p) => p.local));
+  const target = meanOf(points.map((p) => p.target));
 
-  for (const [index, point] of points.entries()) {
-    const t = point.target;
-    xData.push(index * 3, index * 3 + 1, index * 3 + 2);
-    yData.push(t.x, t.y, t.z);
+  let dot = 0;
+  let cross = 0;
+  let localXY = 0;
+  let dotZ = 0;
+  let localZ = 0;
+  for (const p of points) {
+    const lx = p.local.x - local.x;
+    const ly = p.local.y - local.y;
+    const lz = p.local.z - local.z;
+    const tx = p.target.x - target.x;
+    const ty = p.target.y - target.y;
+    dot += lx * tx + ly * ty;
+    cross += lx * ty - ly * tx;
+    localXY += lx * lx + ly * ly;
+    dotZ += lz * (p.target.z - target.z);
+    localZ += lz * lz;
   }
 
-  const initial = solveSinglePointFallback(points[0], context);
-
-  const model = (parameters: Array<number>) => (x: number) => {
-    const [
-      S = Number.NaN,
-      theta = Number.NaN,
-      E = Number.NaN,
-      N = Number.NaN,
-      H = Number.NaN,
-    ] = parameters;
-    const index = Math.floor(x / 3);
-    const k = x % 3;
-    const point = points[index];
-    if (!point) {
-      return Number.NaN;
-    }
-    const { local } = point;
-    const cos = Math.cos(theta);
-    const sin = Math.sin(theta);
-    if (k === 0) {
-      return S * (cos * local.x - sin * local.y) + E;
-    }
-    if (k === 1) {
-      return S * (sin * local.x + cos * local.y) + N;
-    }
-    return S * local.z + H;
-  };
-
-  let result;
-  try {
-    result = levenbergMarquardt({ x: xData, y: yData }, model, {
-      initialValues: [
-        initial.xScale,
-        initial.rotation,
-        initial.easting,
-        initial.northing,
-        initial.height,
-      ],
-      maxIterations: 200,
-      damping: 1e-2,
-      gradientDifference: 1e-6,
-    });
-  } catch {
+  const rotation = Math.atan2(cross, dot);
+  const matchedXY = Math.hypot(dot, cross);
+  const scale =
+    kind === "joint"
+      ? (matchedXY + dotZ) / (localXY + localZ)
+      : matchedXY / localXY;
+  // Also false for NaN. Zero or less: the targets don't match the local layout.
+  if (!(scale > 0) || !Number.isFinite(scale)) {
     return err({ kind: "solver-diverged" });
   }
 
-  const parsed = JointParametersSchema.safeParse(result.parameterValues);
-  if (!parsed.success) {
-    return err({ kind: "solver-diverged" });
-  }
-  const [scale, rotation, easting, northing, height] = parsed.data;
+  const zScale = kind === "joint" ? scale : 1;
+  const cos = Math.cos(rotation);
+  const sin = Math.sin(rotation);
   return ok({
     xScale: scale,
     yScale: scale,
-    zScale: scale,
+    zScale,
     rotation,
-    easting,
-    northing,
-    height,
+    easting: target.x - scale * (cos * local.x - sin * local.y),
+    northing: target.y - scale * (sin * local.x + cos * local.y),
+    height: target.z - zScale * local.z,
   });
 }
 
-/**
- * Split fit: 4-parameter horizontal L-M for `(S, θ, E, N)`, then closed-form
- * `H = mean(t.z − z)` for vertical. Encoded indices: `index = i*2 + k`,
- * `k ∈ {0, 1}` selecting X' or Y'.
- */
-function solveLeastSquaresSplit(
-  points: readonly [PointPair, ...Array<PointPair>],
-  context: SolverContext,
-): Result<HelmertParams, HelmertError> {
-  const xData: Array<number> = [];
-  const yData: Array<number> = [];
-
-  for (const [index, point] of points.entries()) {
-    const t = point.target;
-    xData.push(index * 2, index * 2 + 1);
-    yData.push(t.x, t.y);
+function meanOf(points: ReadonlyArray<XYZ>): XYZ {
+  const sum = { x: 0, y: 0, z: 0 };
+  for (const p of points) {
+    sum.x += p.x;
+    sum.y += p.y;
+    sum.z += p.z;
   }
-
-  const initial = solveSinglePointFallback(points[0], context);
-
-  const model = (parameters: Array<number>) => (x: number) => {
-    const [S = Number.NaN, theta = Number.NaN, E = Number.NaN, N = Number.NaN] =
-      parameters;
-    const index = Math.floor(x / 2);
-    const k = x % 2;
-    const point = points[index];
-    if (!point) {
-      return Number.NaN;
-    }
-    const { local } = point;
-    const cos = Math.cos(theta);
-    const sin = Math.sin(theta);
-    if (k === 0) {
-      return S * (cos * local.x - sin * local.y) + E;
-    }
-    return S * (sin * local.x + cos * local.y) + N;
-  };
-
-  let result;
-  try {
-    result = levenbergMarquardt({ x: xData, y: yData }, model, {
-      initialValues: [
-        initial.xScale,
-        initial.rotation,
-        initial.easting,
-        initial.northing,
-      ],
-      maxIterations: 200,
-      damping: 1e-2,
-      gradientDifference: 1e-6,
-    });
-  } catch {
-    return err({ kind: "solver-diverged" });
-  }
-
-  const parsed = HorizontalParametersSchema.safeParse(result.parameterValues);
-  if (!parsed.success) {
-    return err({ kind: "solver-diverged" });
-  }
-  const [horizontalScale, rotation, easting, northing] = parsed.data;
-
-  // Closed-form vertical fit: argmin_H Σ(t.z − l.z − H)² = mean(t.z − l.z).
-  // Independent of S and θ because Z' = z + H has neither.
-  let sumDz = 0;
-  for (const point of points) {
-    sumDz += point.target.z - point.local.z;
-  }
-  const height = sumDz / points.length;
-
-  return ok({
-    xScale: horizontalScale,
-    yScale: horizontalScale,
-    zScale: 1,
-    rotation,
-    easting,
-    northing,
-    height,
-  });
+  const n = points.length;
+  return { x: sum.x / n, y: sum.y / n, z: sum.z / n };
 }

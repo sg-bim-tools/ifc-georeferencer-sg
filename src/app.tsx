@@ -125,6 +125,7 @@ export default function App() {
       <div className="main-grid overflow-hidden bg-slate-50 dark:bg-slate-950" style={gridStyle}>
         <Header
           filename={stage.kind === "loaded" ? stage.filename : null}
+          isLoading={stage.kind === "loading"}
           onFile={(file) => {
             void handleFile(file);
           }}
@@ -137,9 +138,6 @@ export default function App() {
             key={loadCount}
             filename={stage.filename}
             metadata={stage.metadata}
-            onError={(message) => {
-              setStage({ kind: "error", message });
-            }}
             onReload={() => {
               if (lastFile) {
                 void handleFile(lastFile);

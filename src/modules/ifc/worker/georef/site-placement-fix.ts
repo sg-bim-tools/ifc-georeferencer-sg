@@ -1,3 +1,4 @@
+// Modified from IFC Georeferencer by Bedrock.engineer (Apache-2.0) for IFC Georeferencer SG, 2026. See NOTICE.
 /* eslint-disable @typescript-eslint/no-explicit-any,
                   @typescript-eslint/no-unsafe-assignment,
                   @typescript-eslint/no-unsafe-member-access,
@@ -20,12 +21,19 @@ import {
   IFCMAPCONVERSION,
   IFCPROJECTEDCRS,
   IFCREAL,
+  IFCRIGIDOPERATION,
   IFCSITE,
 } from "web-ifc";
 import { emitLog } from "#lib/log";
 import { deriveIfcMetresPerUnit } from "../metadata";
-import { expressIDOf, rawValue, readMapConversionScale } from "../shared";
+import {
+  expressIDOf,
+  mapConversionUnitFactor,
+  rawValue,
+  readMapConversionScale,
+} from "../shared";
 import { isUnrotatedXAxis } from "../../corenet-form";
+import { writeGeorefIfc4 } from "./ifc4";
 import {
   inSg,
   isSvy21CrsName,
@@ -47,6 +55,9 @@ import {
  * IfcAxis2Placement3D entities: exporters share these, so editing one in
  * place would also move whatever else points at it.
  *
+ * An IfcSite already in Singapore with no IfcMapConversion moves nothing: Fix
+ * only adds IfcProjectedCRS EPSG:3414 and a zero IfcMapConversion.
+ *
  * Everything is checked before anything is written; a refusal leaves the
  * model unchanged.
  */
@@ -55,10 +66,17 @@ export type SitePlacementFixError =
   | { kind: "schema-unsupported"; schema: string; message: string }
   | { kind: "multiple-sites"; count: number; message: string }
   | { kind: "no-site"; message: string }
-  | { kind: "no-map-conversion"; message: string }
+  /** `count` IfcMapConversions, not exactly one with an IfcProjectedCRS. */
+  | { kind: "no-map-conversion"; count?: number; message: string }
   | { kind: "unsupported-scaled-map-conversion"; message: string }
   | { kind: "invalid-map-conversion"; message: string }
   | { kind: "crs-not-svy21"; name: string | null; message: string }
+  | {
+      kind: "scale-not-one";
+      scale: number;
+      shiftMetres: number;
+      message: string;
+    }
   | { kind: "site-already-in-sg"; message: string }
   | { kind: "boundary-already-in-sg"; message: string }
   | { kind: "invalid-placement"; placementId: number; message: string };
@@ -152,7 +170,17 @@ function prepareFix(
     });
   }
 
+  const toMetres = deriveIfcMetresPerUnit(ifcAPI, modelID);
+  const siteNow = readSitePose(ifcAPI, modelID, toMetres);
   const mapConversions = resolvableLines(ifcAPI, modelID, IFCMAPCONVERSION);
+  if (
+    mapConversions.length === 0 &&
+    resolvableLines(ifcAPI, modelID, IFCRIGIDOPERATION).length === 0 &&
+    siteNow != null &&
+    poseInSg(siteNow.pose)
+  ) {
+    return prepareZeroConversion(ifcAPI, modelID, toMetres, siteNow.pose);
+  }
   const mc = mapConversions[0];
   const crsID = mc ? expressIDOf(mc.TargetCRS) : null;
   if (
@@ -161,8 +189,13 @@ function prepareFix(
     crsID == null ||
     ifcAPI.GetLineType(modelID, crsID) !== IFCPROJECTEDCRS
   ) {
+    // Not "place it first": the IfcSite is already placed.
+    if (siteNow != null && poseInSg(siteNow.pose)) {
+      return siteAlreadyInSg();
+    }
     return err({
       kind: "no-map-conversion",
+      count: mapConversions.length,
       message:
         mapConversions.length > 1
           ? `The model has ${mapConversions.length} IfcMapConversions; expected one.`
@@ -193,10 +226,10 @@ function prepareFix(
   const abscissa = numberOr(mc.XAxisAbscissa, 1);
   const ordinate = numberOr(mc.XAxisOrdinate, 0);
   const mapUnitID = expressIDOf(crs.MapUnit);
-  const { scale, scaleUnset } = readMapConversionScale(
+  const { scale, scaleUnset, mapUnitMetresPerUnit } = readMapConversionScale(
     mc.Scale,
     mapUnitID == null ? null : ifcAPI.GetLine(modelID, mapUnitID, false),
-    deriveIfcMetresPerUnit(ifcAPI, modelID),
+    toMetres,
   );
   const norm = Math.hypot(abscissa, ordinate);
   if (
@@ -218,8 +251,6 @@ function prepareFix(
     height === 0 &&
     abscissa === 1 &&
     ordinate === 0;
-  const toMetres = deriveIfcMetresPerUnit(ifcAPI, modelID);
-  const siteNow = readSitePose(ifcAPI, modelID, toMetres);
   // Fix moves every root placement unless IfcMapConversion is the identity
   // (rotation up to float noise, as `isCorenetSiteForm`).
   const movesPlacements = !(
@@ -231,11 +262,7 @@ function prepareFix(
   // The IfcSite already carries SVY21 E/N: applying IfcMapConversion on top
   // (offset, height or rotation) would move the model twice.
   if (movesPlacements && siteNow != null && poseInSg(siteNow.pose)) {
-    return err({
-      kind: "site-already-in-sg",
-      message:
-        "IfcSite already has Singapore coordinates and IfcMapConversion also moves the model; applying it would move it twice. Fix the export first.",
-    });
+    return siteAlreadyInSg();
   }
   // The SITEBOUNDARY (as the check reads it) is already at SVY21: Fix would
   // shift it by the IfcMapConversion while every check still passes.
@@ -279,6 +306,24 @@ function prepareFix(
     toProjectUnits(northings),
     toProjectUnits(height),
   ];
+  // A Scale other than plain unit conversion (a survey fit's 1.0002) stays
+  // behind in IfcMapConversion, so E/N ÷ Scale on the IfcSite is not the real
+  // E/N. CORENET X reads the IfcSite only: refuse beyond 1 mm.
+  const shiftMetres = Math.hypot(
+    shift[0] * toMetres - eastings * mapUnitMetresPerUnit,
+    shift[1] * toMetres - northings * mapUnitMetresPerUnit,
+    shift[2] * toMetres - height * mapUnitMetresPerUnit,
+  );
+  if (shiftMetres > 0.001) {
+    const geometricScale =
+      scale / mapConversionUnitFactor(toMetres, mapUnitMetresPerUnit);
+    return err({
+      kind: "scale-not-one",
+      scale: geometricScale,
+      shiftMetres,
+      message: `IfcMapConversion scales the model by ${geometricScale}; the IfcSite would land ${shiftMetres.toFixed(3)} m off. Set Scale to 1 first.`,
+    });
+  }
 
   // Read everything before writing anything.
   const moves: Array<{
@@ -415,6 +460,73 @@ function prepareFix(
     });
   };
   return ok({ plan, write });
+}
+
+function siteAlreadyInSg(): Result<never, SitePlacementFixError> {
+  return err({
+    kind: "site-already-in-sg",
+    message:
+      "IfcSite already has Singapore coordinates and the file has an IfcMapConversion or IfcRigidOperation on top; applying it could move the model twice. Fix the export first.",
+  });
+}
+
+/**
+ * The IfcSite carries the SVY21 E/N and there is no IfcMapConversion: name the
+ * CRS and add a zero IfcMapConversion. No placement moves. An IfcProjectedCRS
+ * that names another CRS contradicts the E/N, so that is refused.
+ */
+function prepareZeroConversion(
+  ifcAPI: IfcAPI,
+  modelID: number,
+  toMetres: number,
+  pose: SitePose,
+): Result<{ plan: CorenetFixPlan; write: () => void }, SitePlacementFixError> {
+  const nameOf = (line: any): string | null =>
+    rawValue(line?.Name) == null ? null : String(rawValue(line.Name));
+  // Any SVY21 one counts, as in Check.
+  const all = resolvableLines(ifcAPI, modelID, IFCPROJECTEDCRS);
+  const crs = all.find((line) => isSvy21CrsName(nameOf(line))) ?? all[0];
+  const crsName = nameOf(crs);
+  if (crs && !isSvy21CrsName(crsName)) {
+    return err({
+      kind: "crs-not-svy21",
+      name: crsName,
+      message: `IfcProjectedCRS is '${crsName ?? "unnamed"}', not SVY21 (EPSG:3414).`,
+    });
+  }
+  const verticalDatum = rawValue(crs?.VerticalDatum);
+  return ok({
+    plan: {
+      changed: true,
+      rootPlacementsMoved: 0,
+      site: { now: pose, after: pose },
+      siteInSgAfter: true,
+      rotation: 0,
+      trueNorthsTurned: 0,
+    },
+    write: () => {
+      writeGeorefIfc4(
+        ifcAPI,
+        modelID,
+        3414,
+        verticalDatum == null ? null : String(verticalDatum),
+        {
+          easting: 0,
+          northing: 0,
+          height: 0,
+          rotation: 0,
+          xScale: 1,
+          yScale: 1,
+          zScale: 1,
+        },
+        toMetres,
+      );
+      emitLog({
+        source: "worker",
+        message: `Added IfcProjectedCRS ${TARGET_CRS_NAME} and a zero IfcMapConversion; the IfcSite placement already holds the position`,
+      });
+    },
+  });
 }
 
 /** The single IfcSite's placement (Location + x-axis), if readable. */

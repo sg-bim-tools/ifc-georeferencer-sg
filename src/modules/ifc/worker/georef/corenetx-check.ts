@@ -10,7 +10,7 @@ import {
   IFCPROJECTEDCRS,
   IFCSITE,
 } from "web-ifc";
-import { isSvy21CrsName } from "../../corenet-form";
+import { inSg, isSvy21CrsName } from "../../corenet-form";
 import { deriveIfcMetresPerUnit } from "../metadata";
 import { expressIDOf, findPrimarySiteId, rawValue } from "../shared";
 
@@ -41,25 +41,16 @@ export interface CorenetCheckResult {
   boundaryInSg: boolean;
 }
 
-// SVY21 Singapore range, metres (from the reference).
-export const SG_E_MIN = 0;
-export const SG_E_MAX = 56_000;
-export const SG_N_MIN = 15_000;
-export const SG_N_MAX = 60_000;
-
 type Vec3 = [number, number, number];
 
-/** SVY21 E/N (metres) inside the Singapore range. */
-export function inSg(easting: number, northing: number): boolean {
-  return (
-    easting >= SG_E_MIN &&
-    easting <= SG_E_MAX &&
-    northing >= SG_N_MIN &&
-    northing <= SG_N_MAX
-  );
-}
-
-export { isSvy21CrsName } from "../../corenet-form";
+export {
+  inSg,
+  isSvy21CrsName,
+  SG_E_MAX,
+  SG_E_MIN,
+  SG_N_MAX,
+  SG_N_MIN,
+} from "../../corenet-form";
 
 export function checkCorenetGeoref(
   ifcAPI: IfcAPI,

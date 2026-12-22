@@ -110,8 +110,7 @@ export async function stampHeaderPreprocessor(blob: Blob): Promise<Blob> {
     return blob;
   }
 
-  const escaped = ATTRIBUTION.replaceAll("'", "''");
-  const replacement = `'${escaped}'`;
+  const replacement = `'${ATTRIBUTION}'`;
   if (head.slice(range.start, range.end) === replacement) {
     return blob;
   }

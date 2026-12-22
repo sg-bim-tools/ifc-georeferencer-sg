@@ -26,7 +26,7 @@ export interface MapInitResult {
 }
 
 /**
- * Initialize the MapLibre map and mount three `PortalControl`
+ * Initialize the MapLibre map and mount the `PortalControl`
  * instances — one per interactive control position. The React tree
  * renders into those portal elements so controls can be built with
  * `react-aria-components` and normal React data flow instead of

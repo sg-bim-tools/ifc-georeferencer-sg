@@ -7,7 +7,7 @@
  * `getApi()` rather than holding its own reference.
  *
  * The Worker boundary is the natural place to hold the WASM module and
- * keep heavy parsing off the main thread. See docs/large-file-handling.md.
+ * keep heavy parsing off the main thread.
  */
 
 import { IfcAPI } from "web-ifc";
@@ -17,6 +17,7 @@ import { IfcAPI } from "web-ifc";
 import wasmUrl from "web-ifc/web-ifc.wasm?url";
 import { emitLog } from "#lib/log";
 import { stampHeaderPreprocessor } from "./header";
+import { dropKeptMeshes } from "./meshes";
 import { LOADER_SETTINGS } from "./loader-settings";
 
 let api: IfcAPI | null = null;
@@ -25,18 +26,20 @@ export async function getApi(): Promise<IfcAPI> {
   if (api) {
     return api;
   }
-  api = new IfcAPI();
+  const created = new IfcAPI();
 
   // Force single-threaded mode: it sidesteps the multithreaded wasm
   // (which needs SharedArrayBuffer + COOP/COEP headers — painful on
   // GitHub Pages) and we only need to ship one .wasm asset.
-  await api.Init((path) => {
+  await created.Init((path) => {
     if (path.endsWith(".wasm")) {
       return wasmUrl;
     }
     return path;
   }, true);
 
+  // Kept only once Init has worked, so a failed wasm download can be retried.
+  api = created;
   return api;
 }
 
@@ -50,6 +53,18 @@ export async function openModel(
   file: File,
   onProgress?: (fraction: number) => void,
 ): Promise<number> {
+  const head = await file.slice(0, 4096).text();
+  if (!head.includes("ISO-10303-21")) {
+    throw new Error("This is not a valid IFC file (no ISO-10303-21 header).");
+  }
+  // web-ifc never returns on a file that was cut off part-way, so the DATA
+  // section must be closed (the header has its own ENDSEC).
+  const tail = await file.slice(-65_536).text();
+  if (tail.lastIndexOf("ENDSEC") <= tail.lastIndexOf("DATA;")) {
+    throw new Error(
+      "This IFC file is incomplete (its end is missing). Export or copy it again.",
+    );
+  }
   const ifcAPI = await getApi();
   const total = file.size;
   const reader = new FileReaderSync();
@@ -86,6 +101,13 @@ export async function openModel(
     }
     return chunk;
   }, LOADER_SETTINGS);
+  // web-ifc returns -1 for a schema it doesn't know.
+  if (modelID === -1) {
+    const name = /FILE_SCHEMA\s*\(\s*\(\s*'([^']+)'/i.exec(head)?.[1];
+    throw new Error(
+      `Unsupported IFC schema${name ? ` ${name}` : ""}: export the model as IFC4 (or IFC2X3, IFC4X3).`,
+    );
+  }
   if (onProgress && lastReported < 1) {
     onProgress(1);
   }
@@ -121,4 +143,5 @@ export async function saveModel(modelID: number): Promise<Blob> {
 export async function closeModel(modelID: number): Promise<void> {
   const ifcAPI = await getApi();
   ifcAPI.CloseModel(modelID);
+  dropKeptMeshes();
 }

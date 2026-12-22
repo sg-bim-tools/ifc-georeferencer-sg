@@ -1,4 +1,6 @@
+// Modified from IFC Georeferencer by Bedrock.engineer (Apache-2.0) for IFC Georeferencer SG, 2026. See NOTICE.
 import type { Map as MlMap } from "maplibre-gl";
+import { STYLE_BASEMAPS } from "../layers/registry";
 
 /**
  * Run `apply` as soon as the map is ready for `addSource` / `addLayer` calls.
@@ -10,11 +12,10 @@ import type { Map as MlMap } from "maplibre-gl";
  *   registering after load has fired sits there forever — common when
  *   effects start running after async data (CRS picks, file metadata)
  *   arrives post-load.
- * - `map.isStyleLoaded()` flickers false during sibling addSource/addLayer
- *   calls. Two effects mounting in the same tick can race: the first sets
- *   the flag to false transiently, the second checks it and bails.
+ * - `map.isStyleLoaded()` also counts tiles, so one slow tile server froze
+ *   every layer switch. A parsed style (its basemap layers exist) is enough.
  *
- * `idle` is the safe choice. It fires whenever the map fully settles
+ * Before that, `idle` is the safe choice. It fires whenever the map fully settles
  * (style + tiles + animations done), and keeps firing on every subsequent
  * settle, so registering for it always wakes up shortly even if load
  * already fired.
@@ -22,7 +23,7 @@ import type { Map as MlMap } from "maplibre-gl";
  * Returns a cleanup suitable for direct return from `useEffect`.
  */
 export function runWhenMapReady(map: MlMap, apply: () => void): () => void {
-  if (map.isStyleLoaded()) {
+  if (STYLE_BASEMAPS.some((b) => map.getLayer(b.layer.id))) {
     apply();
     return () => {
       /* empty */

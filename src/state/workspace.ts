@@ -185,7 +185,7 @@ export function initialEpsgFromMetadata(metadata: IfcMetadata): string {
  *
  * TrueNorth encodes `(sin θ, cos θ)` (north-vector in the local frame), so
  * recovery is `atan2(abscissa, ordinate)`. This is the mirror of the
- * IfcMapConversion XAxis recovery — see `docs/helmert-parameters.md`.
+ * IfcMapConversion XAxis recovery.
  *
  * Pass `null` (no TrueNorth in file) to get 0.
  */
@@ -226,7 +226,10 @@ export function directionRatiosToBearing(
  * datum.
  */
 export type ReprojectError =
-  TransformError | { kind: "lookup-failed"; cause: CrsError };
+  | TransformError
+  | { kind: "lookup-failed"; cause: CrsError }
+  /** The anchor's position is outside the new CRS. */
+  | { kind: "outside-new-crs" };
 
 /**
  * Round-trip the anchor's planar position through WGS84 lat/lon so it
@@ -258,7 +261,9 @@ export function reprojectAnchorOnCrsChange(arguments_: {
         elevation: parameters.height,
       });
       if (projected.isErr()) {
-        return errAsync<HelmertParams, ReprojectError>(projected.error);
+        return errAsync<HelmertParams, ReprojectError>({
+          kind: "outside-new-crs",
+        });
       }
       return okAsync<HelmertParams, ReprojectError>({
         ...parameters,
@@ -366,7 +371,7 @@ export function applyPickedAnchor(arguments_: {
     });
   }
   // Convention: a map click describes the location of the IFC project's
-  // spatial root (local (0,0,0)) — same convention as the IfcSite seed.
+  // spatial root (local (0,0,0)).
   // Elevation is 0 because the picker doesn't sample terrain (Mapterhorn's
   // vertical datum varies by region); user enters OrthogonalHeight in the
   // anchor card.

@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import type { CorenetCheckId } from "#modules/ifc/worker";
-import { SINGLE_SITE_TIP } from "./copy";
+import { REEXPORT_CRS_ADVICE, SINGLE_SITE_TIP } from "./copy";
 
 const strong = "font-semibold text-slate-900 dark:text-slate-100";
 
@@ -13,6 +13,9 @@ export function nextStep(
     /** Fix would write and land the IfcSite in Singapore. */
     fixPossible: boolean;
     noMapConversion: boolean;
+    siteIsPlaced: boolean;
+    needsIfc4: boolean;
+    scaleNotOne: boolean;
     fixLink: ReactNode;
   },
 ): ReactNode {
@@ -21,6 +24,16 @@ export function nextStep(
       return SINGLE_SITE_TIP;
     }
     case "crs-svy21": {
+      // Only when the IfcSite already holds the position (else no Fix).
+      if (context.fixPossible) {
+        return <>{context.fixLink} can add it. Nothing moves.</>;
+      }
+      if (context.needsIfc4) {
+        return "Re-export from Revit as IFC4, then load the new file.";
+      }
+      if (context.siteIsPlaced) {
+        return REEXPORT_CRS_ADVICE;
+      }
       return (
         <>
           Set <b className={strong}>Target CRS</b> to 3414, then press Download
@@ -52,6 +65,9 @@ export function nextStep(
             onto the IfcSite.
           </>
         );
+      }
+      if (context.scaleNotOne) {
+        return <>Scale isn't 1. See {context.fixLink} for the steps.</>;
       }
       return reexportAdvice();
     }

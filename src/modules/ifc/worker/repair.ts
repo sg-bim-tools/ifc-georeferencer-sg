@@ -1,3 +1,4 @@
+// Modified from IFC Georeferencer by Bedrock.engineer (Apache-2.0) for IFC Georeferencer SG, 2026. See NOTICE.
 /* eslint-disable @typescript-eslint/no-unsafe-assignment,
                   @typescript-eslint/no-unsafe-member-access,
                   @typescript-eslint/no-unsafe-argument
@@ -6,18 +7,13 @@
 import { IFCLENGTHMEASURE } from "web-ifc";
 import { emitLog } from "#lib/log";
 import { getApi } from "./api";
+import { dropKeptMeshes } from "./meshes";
 import { findPrimarySiteId } from "./shared";
 
 /**
  * Zero `IfcSite.ObjectPlacement.RelativePlacement.Location.Coordinates`
- * in place. Used to "unbake" projected coordinates that an exporter wrote
- * into the site placement instead of `IfcMapConversion` — the caller
- * pairs this with a `writeMapConversion` call whose `(E, N, H)` equals
- * the original baked translation, so the world position is preserved.
- *
- * Math: vertex chain becomes `placement(0,0,0) → MC(E,N,H)` instead of
- * `placement(E,N,H) → no-MC`. Same world coords, but the offset now sits
- * in the IFC-spec-correct entity.
+ * in place. Used when IfcMapConversion carries the same offset as the site
+ * placement, so the model lands twice as far.
  *
  * Leaves the placement's `Axis` / `RefDirection` alone — any rotation
  * baked into the placement stays there. That's mathematically equivalent
@@ -78,9 +74,10 @@ export async function zeroSitePlacementLocation(
   }
 
   ifcAPI.WriteLine(modelID, location);
+  dropKeptMeshes();
   emitLog({
     source: "worker",
     message:
-      "Zeroed IfcSite.ObjectPlacement.RelativePlacement.Location, baked offset moved to IfcMapConversion",
+      "Zeroed IfcSite.ObjectPlacement.RelativePlacement.Location",
   });
 }

@@ -11,20 +11,12 @@ import type { Finding, GeorefView } from "./types";
  */
 export function findingToLogMessage(finding: Finding): string {
   switch (finding.kind) {
-    case "unknown-length-unit": {
-      return (
-        `Unknown IFC length unit '${finding.unit}' — treated as metres at ` +
-        `the worker boundary; numeric values may be off by the unit factor`
-      );
-    }
     case "baked-projected-origin": {
       const { x, y, z } = finding.origin;
       return (
         `IfcSite.ObjectPlacement at (${x.toFixed(0)}, ${y.toFixed(0)}, ${z.toFixed(1)}) ` +
-        `looks like baked-in projected coordinates. Per the IFC4 schema, ` +
-        `this offset belongs in IfcMapConversion — the entity that ` +
-        `transforms the local engineering coordinate system into the map ` +
-        `coordinate reference system — not in IfcSite.ObjectPlacement.`
+        `looks like map coordinates, with no E/N offset in IfcMapConversion. ` +
+        `CORENET X reads the site position from here.`
       );
     }
     case "site-outside-crs": {
@@ -162,7 +154,6 @@ export function deriveSaveWarning(
   }
   return (
     "Saving without a vertical datum. Recipients may misinterpret " +
-    "OrthogonalHeight. Pick a vertical datum, or use a compound CRS " +
-    "(e.g. EPSG:6927)."
+    "OrthogonalHeight. Pick a vertical datum."
   );
 }

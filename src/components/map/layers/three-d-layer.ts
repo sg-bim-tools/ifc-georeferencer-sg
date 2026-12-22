@@ -57,10 +57,7 @@ export interface ThreeDLayer {
    * model looks correct against itself.
    *
    * Trade-off: with the depth buffer wiped, the IFC also draws on top of
-   * any other 3D custom layers rendered before it (notably the 3D BAG
-   * layer when its overlay is enabled). Acceptable because transparent
-   * mode and 3D BAG are different verification flows — sub-ground IFC
-   * detail vs. surrounding building context.
+   * the 3D buildings and trees around it.
    *
    * Driven by the "X-ray" toggle in the Layers panel.
    */

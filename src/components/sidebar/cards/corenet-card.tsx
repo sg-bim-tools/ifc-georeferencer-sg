@@ -15,6 +15,7 @@ import type {
 import {
   deriveBadge,
   deriveNoOffsetAdvice,
+  isSiteInSg,
   type CorenetTab,
   type FixState,
   type PlanOutcome,
@@ -42,8 +43,10 @@ export type CorenetNotice =
 
 interface CorenetCardProps {
   filename: string;
-  /** Null while the check runs. */
+  /** Null while the check runs, or when it broke (`checkFailed`). */
   check: CorenetCheckResult | null;
+  checkFailed: boolean;
+  onRetryCheck: () => void;
   /** Fix dry run; null while it runs. */
   plan: PlanOutcome | null;
   tab: CorenetTab;
@@ -54,6 +57,8 @@ interface CorenetCardProps {
   notice: CorenetNotice | null;
   /** Rows that just flipped to pass (they pop in). */
   flipped: ReadonlyArray<CorenetCheckId>;
+  /** The IfcSite has map-size coordinates and no IfcMapConversion moves it. */
+  siteHasMapCoordinates: boolean;
   onReload: () => void;
   onGoToReferencePoint: () => void;
   /** A Fix or a save is running: the tabs (and so the Save job) stay put. */
@@ -71,6 +76,8 @@ const TAB_CLASS =
 export function CorenetCard({
   filename,
   check,
+  checkFailed,
+  onRetryCheck,
   plan,
   tab,
   onTabChange,
@@ -78,13 +85,20 @@ export function CorenetCard({
   clickRefusal,
   notice,
   flipped,
+  siteHasMapCoordinates,
   onReload,
   onGoToReferencePoint,
   isBusy = false,
 }: CorenetCardProps) {
   const header = {
     title: "CORENET X",
-    headerAside: <CorenetBadge check={check} fixState={fixState} />,
+    headerAside: (
+      <CorenetBadge
+        check={check}
+        fixState={fixState}
+        checkFailed={checkFailed}
+      />
+    ),
     help: (
       <>
         <p>
@@ -147,7 +161,10 @@ export function CorenetCard({
     plan?.ok === false &&
     plan.error.kind === "no-map-conversion" &&
     check !== null &&
-    deriveNoOffsetAdvice(check, plan) === "place-first";
+    deriveNoOffsetAdvice(check, plan, siteHasMapCoordinates) === "place-first";
+  // Placed by its own E/N, right or wrong: only a re-export changes that.
+  const siteIsPlaced =
+    siteHasMapCoordinates || (check !== null && isSiteInSg(check));
 
   let disabledTabs: Array<CorenetTab> = [];
   if (isBusy) {
@@ -168,6 +185,20 @@ export function CorenetCard({
   );
 
   function rows(withNextSteps: boolean): ReactNode {
+    if (!check && checkFailed) {
+      return (
+        <AmberNotice>
+          <p role="alert">
+            <b>The check couldn't run on this file.</b> See the diagnostics
+            log.
+          </p>
+          <Button size="sm" variant="secondary" onPress={onRetryCheck}>
+            <ReloadIcon />
+            Try again
+          </Button>
+        </AmberNotice>
+      );
+    }
     if (!check) {
       return <CheckRowsSkeleton />;
     }
@@ -187,6 +218,13 @@ export function CorenetCard({
                   ? nextStep(row.id, {
                       fixPossible: fixPossible && !isFixed,
                       noMapConversion,
+                      siteIsPlaced,
+                      needsIfc4:
+                        plan?.ok === false &&
+                        plan.error.kind === "schema-unsupported",
+                      scaleNotOne:
+                        plan?.ok === false &&
+                        plan.error.kind === "scale-not-one",
                       fixLink,
                     })
                   : null
@@ -260,9 +298,15 @@ export function CorenetCard({
                 don't apply.
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                To place it in Singapore: set{" "}
-                <b className="font-semibold text-slate-700 dark:text-slate-300">Target CRS</b> to
-                3414, then pick the site on the map in Reference point.
+                {siteHasMapCoordinates ? (
+                  "The IfcSite has map coordinates outside Singapore. If the site is in Singapore, re-export the model with SVY21 shared coordinates."
+                ) : (
+                  <>
+                    To place it in Singapore: set{" "}
+                    <b className="font-semibold text-slate-700 dark:text-slate-300">Target CRS</b> to
+                    3414, then pick the site on the map in Reference point.
+                  </>
+                )}
               </p>
             </>
           ) : (
@@ -282,6 +326,7 @@ export function CorenetCard({
             plan={plan}
             isFixed={isFixed}
             clickRefusal={clickRefusal}
+            siteHasMapCoordinates={siteHasMapCoordinates}
             onGoToReferencePoint={onGoToReferencePoint}
             onGoToCheck={() => {
               onTabChange("check");
@@ -299,6 +344,7 @@ function FixPane({
   plan,
   isFixed,
   clickRefusal,
+  siteHasMapCoordinates,
   onGoToReferencePoint,
   onGoToCheck,
 }: {
@@ -307,6 +353,7 @@ function FixPane({
   plan: PlanOutcome | null;
   isFixed: boolean;
   clickRefusal: SitePlacementFixError | null;
+  siteHasMapCoordinates: boolean;
   onGoToReferencePoint: () => void;
   onGoToCheck: () => void;
 }) {
@@ -321,13 +368,21 @@ function FixPane({
   if (!plan || !check) {
     return null;
   }
-  const advice = clickRefusal ? null : deriveNoOffsetAdvice(check, plan);
+  const advice = clickRefusal
+    ? null
+    : deriveNoOffsetAdvice(check, plan, siteHasMapCoordinates);
   if (advice === "re-export") {
     return (
       <AmberNotice>
         <p>
-          <b>SITEBOUNDARY already has Singapore E/N</b>, but the IfcSite
-          doesn't.
+          {check.boundaryInSg ? (
+            <>
+              <b>SITEBOUNDARY already has Singapore E/N</b>, but the IfcSite
+              doesn't.
+            </>
+          ) : (
+            <b>The IfcSite has map coordinates outside Singapore.</b>
+          )}
         </p>
         <p>{reexportAdvice()}</p>
       </AmberNotice>
@@ -357,6 +412,7 @@ function FixPane({
       <RefusalNotice
         error={refusal}
         atClick={clickRefusal !== null}
+        siteIsPlaced={siteHasMapCoordinates || isSiteInSg(check)}
         onGoToReferencePoint={onGoToReferencePoint}
         onGoToCheck={onGoToCheck}
       />
@@ -383,11 +439,13 @@ function FixPane({
 function RefusalNotice({
   error,
   atClick,
+  siteIsPlaced,
   onGoToReferencePoint,
   onGoToCheck,
 }: {
   error: SitePlacementFixError;
   atClick: boolean;
+  siteIsPlaced: boolean;
   onGoToReferencePoint: () => void;
   onGoToCheck: () => void;
 }) {
@@ -397,7 +455,14 @@ function RefusalNotice({
       <PlaceFirstSteps
         lead={
           <>
-            <b>No IfcMapConversion</b>, so there are no E/N to move yet.
+            <b>
+              {error.count
+                ? `${String(error.count)} IfcMapConversion${error.count > 1 ? "s" : " without a CRS"}`
+                : "No IfcMapConversion"}
+            </b>
+            {(error.count ?? 0) > 1
+              ? ", Fix needs exactly one."
+              : ", so there are no E/N to move yet."}
           </>
         }
         onGoToReferencePoint={onGoToReferencePoint}
@@ -405,7 +470,7 @@ function RefusalNotice({
       />
     );
   } else {
-    const text = refusalText(error);
+    const text = refusalText(error, siteIsPlaced);
     body = (
       <>
         {atClick && (
@@ -474,11 +539,13 @@ function PlaceFirstSteps({
 function CorenetBadge({
   check,
   fixState,
+  checkFailed,
 }: {
   check: CorenetCheckResult | null;
   fixState: FixState;
+  checkFailed: boolean;
 }) {
-  const badge = deriveBadge(check, fixState);
+  const badge = deriveBadge(check, fixState, checkFailed);
   const base =
     "motion-fade-in inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium";
   switch (badge.kind) {
@@ -490,6 +557,13 @@ function CorenetBadge({
             className="size-2.5 animate-spin rounded-full border-2 border-slate-200 dark:border-slate-700 border-t-accent-700 dark:border-t-accent-400"
           />
           Checking
+        </span>
+      );
+    }
+    case "check-failed": {
+      return (
+        <span key={badge.kind} className={clsx(base, "bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200")}>
+          Check failed
         </span>
       );
     }

@@ -14,10 +14,6 @@ import {
   summarizeResiduals,
 } from "#modules/helmert/solve";
 
-function fmt(value: number): string {
-  return value.toFixed(3);
-}
-
 // Per-point residuals in tabular form — the shape engineers expect in survey
 // reports. Complements the on-map arrow view: arrows show *where* the misfit
 // is, this table shows *exactly how much* per component.
@@ -26,6 +22,8 @@ interface ResidualsTableProps {
   params: HelmertParams;
   /** Unit label for the numeric columns, e.g. "m" or "ft". */
   crsUnitShort: string;
+  /** Points and residuals are in metres; the table shows CRS units. */
+  crsMetresPerUnit: number;
 }
 
 interface RowResidual {
@@ -42,7 +40,11 @@ export function ResidualsTable({
   points,
   params,
   crsUnitShort,
+  crsMetresPerUnit,
 }: ResidualsTableProps) {
+  function fmt(metres: number): string {
+    return (metres / crsMetresPerUnit).toFixed(3);
+  }
   const residuals = computeResiduals(points, params);
   const summary = summarizeResiduals(residuals);
   if (!summary) {

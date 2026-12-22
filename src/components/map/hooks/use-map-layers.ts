@@ -43,29 +43,17 @@ export function useMapLayers(
 }
 
 /**
- * Show `basemap`. Visibility needs only the style's layers (registry
- * basemaps are in the startup style), not loaded tiles: waiting on
- * `isStyleLoaded()` (which counts tiles) left picks stuck behind a slow tile
- * server such as OpenTopoMap (bug, 2026-12-03). Before the style is parsed,
- * wait for the map as usual. Returns a cleanup for `useEffect`.
+ * Show `basemap`. Returns a cleanup for `useEffect`.
  */
 export function applyBasemap(
   map: MlMap,
   basemap: BasemapId,
   customBasemaps: ReadonlyArray<CustomBasemap>,
 ): () => void {
-  const apply = () => {
+  return runWhenMapReady(map, () => {
     syncCustomBasemaps(map, customBasemaps, basemap);
     syncBasemaps(map, basemap);
-  };
-  const styleParsed = STYLE_BASEMAPS.some((b) => map.getLayer(b.layer.id));
-  if (styleParsed) {
-    apply();
-    return () => {
-      /* empty */
-    };
-  }
-  return runWhenMapReady(map, apply);
+  });
 }
 
 function syncBasemaps(map: MlMap, activeBasemap: BasemapId) {

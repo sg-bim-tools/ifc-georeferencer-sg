@@ -18,7 +18,7 @@ interface ViewToggleProps {
 }
 
 const BUTTON =
-  "cursor-pointer border-0 px-2.5 py-1.5 text-xs font-semibold outline-none transition-colors duration-150 data-selected:bg-accent-700 data-selected:text-white data-disabled:cursor-not-allowed data-disabled:opacity-50 data-focus-visible:ring-2 data-focus-visible:ring-accent-600 dark:data-focus-visible:ring-accent-400";
+  "cursor-pointer border-0 px-2.5 py-1.5 text-xs font-semibold outline-none transition-colors duration-150 data-selected:bg-accent-700! data-selected:text-white data-disabled:cursor-not-allowed data-disabled:opacity-50 data-focus-visible:ring-2 data-focus-visible:ring-accent-600 dark:data-focus-visible:ring-accent-400";
 
 // Reserve the natural width of "3D" so swapping in the spinner doesn't
 // shift the segmented control. text-xs font-semibold "3D" ≈ 1.4em wide.

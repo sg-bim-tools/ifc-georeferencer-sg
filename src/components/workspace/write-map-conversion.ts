@@ -1,26 +1,32 @@
+// Modified from IFC Georeferencer by Bedrock.engineer (Apache-2.0) for IFC Georeferencer SG, 2026. See NOTICE.
 import { type CrsDef, transformProjectedToWgs84 } from "#modules/crs";
-import type { HelmertParams } from "#modules/helmert/solve";
+import {
+  applyHelmert,
+  type HelmertParams,
+  type XYZ,
+} from "#modules/helmert/solve";
 import type { IfcFacade } from "#modules/ifc/facade";
 import type { SiteReferenceSync } from "#modules/ifc/worker";
 import { emitLog } from "../../lib/log";
 
 /**
  * Write IfcMapConversion + IfcProjectedCRS to the open model, computing
- * the IfcSite sync and normalising the vertical datum identically across
- * call sites (save flow vs. immediate worker mutation from the baked-
- * origin repair). Keeping this shared avoids the two places drifting on
- * decisions like "compound CRS encodes datum in Name, so don't write
- * VerticalDatum on top".
+ * the IfcSite sync and normalising the vertical datum.
  */
 export async function writeMapConversionToWorker(arguments_: {
   ifc: IfcFacade;
   parameters: HelmertParams;
   activeCrs: CrsDef;
   verticalDatum: string | null;
+  /** The IfcSite placement's origin (metres): what RefLat/RefLon locate. */
+  siteOrigin: XYZ | null;
 }): Promise<void> {
-  const { ifc, parameters, activeCrs, verticalDatum } = arguments_;
+  const { ifc, parameters, activeCrs, verticalDatum, siteOrigin } = arguments_;
 
-  const siteReference = deriveSiteReference(activeCrs, parameters);
+  const siteReference = deriveSiteReference(
+    activeCrs,
+    applyHelmert(siteOrigin ?? { x: 0, y: 0, z: 0 }, parameters),
+  );
 
   // For compound the vertical datum is already encoded in Name, so
   // writing VerticalDatum on top would be redundant (and risks
@@ -43,7 +49,7 @@ export async function writeMapConversionToWorker(arguments_: {
 }
 
 /**
- * Reverse-project (Eastings, Northings) through the target CRS to WGS84
+ * Reverse-project the IfcSite's position through the target CRS to WGS84
  * so the worker can overwrite IfcSite.RefLatitude/RefLongitude. Returns
  * null if proj4 throws — the MapConversion is still authoritative in that
  * case, so we just skip the sync and log a warning.
@@ -53,17 +59,13 @@ export async function writeMapConversionToWorker(arguments_: {
  */
 function deriveSiteReference(
   activeCrs: CrsDef,
-  parameters: HelmertParams,
+  site: XYZ,
 ): SiteReferenceSync | null {
-  const wgs84 = transformProjectedToWgs84(
-    activeCrs,
-    parameters.easting,
-    parameters.northing,
-  );
+  const wgs84 = transformProjectedToWgs84(activeCrs, site.x, site.y);
   if (wgs84.isErr()) {
     emitLog({
       level: "warn",
-      message: `Could not reverse-project anchor for IfcSite sync; skipping.`,
+      message: `Could not reverse-project the site for IfcSite sync; skipping.`,
     });
     return null;
   }

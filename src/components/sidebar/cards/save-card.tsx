@@ -10,8 +10,7 @@ interface SaveCardProps {
   /**
    * If non-null, save is blocked for a reason worth telling the user
    * about (most importantly: an override-bearing CRS's grid failed to load
-   * — saving now would bake a ~170 m–wrong IfcMapConversion. See
-   * docs/crs-datum-grids.md). Shown as a small red notice above the
+   * — saving now would bake a ~170 m–wrong IfcMapConversion). Shown as a small red notice above the
    * disabled button.
    */
   blockedReason?: string | null;

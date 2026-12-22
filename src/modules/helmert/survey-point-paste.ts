@@ -1,3 +1,4 @@
+// Modified from IFC Georeferencer by Bedrock.engineer (Apache-2.0) for IFC Georeferencer SG, 2026. See NOTICE.
 import { dsvFormat } from "d3-dsv";
 import { err, ok, type Result } from "neverthrow";
 
@@ -86,11 +87,8 @@ function tokenizeAll(text: string): Array<Array<string>> {
     .filter((row) => row.some((cell) => cell.length > 0));
 }
 
-function isNumericRow(row: Array<string>): boolean {
-  if (row.length === 0) {
-    return false;
-  }
-  return row.every((t) => t.length > 0 && Number.isFinite(Number(t)));
+function isHeaderRow(row: Array<string>): boolean {
+  return row.some((t) => !Number.isFinite(Number(t)));
 }
 
 export function parseSurveyPointPaste(
@@ -102,7 +100,7 @@ export function parseSurveyPointPaste(
   }
 
   const [firstRow] = rows;
-  const skippedHeader = firstRow !== undefined && !isNumericRow(firstRow);
+  const skippedHeader = firstRow !== undefined && isHeaderRow(firstRow);
   const dataRows = skippedHeader ? rows.slice(1) : rows;
 
   if (dataRows.length === 0) {
@@ -124,6 +122,17 @@ export function parseSurveyPointPaste(
         lineNumber,
         rawLine,
         reason: `expected ${EXPECTED_COLS} values, got ${row.length}`,
+      });
+      continue;
+    }
+
+    // Number("") is 0: a blank cell must not become a 0 coordinate.
+    const blankIndex = row.indexOf("");
+    if (blankIndex !== -1) {
+      issues.push({
+        lineNumber,
+        rawLine,
+        reason: `value ${blankIndex + 1} is blank`,
       });
       continue;
     }

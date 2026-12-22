@@ -350,6 +350,8 @@ export function createLotsLayerSync(
   /** Bumped by every refresh / switch-off: older responses are dropped. */
   let generation = 0;
   let painted: ResolvedTheme | null = null;
+  /** Cells on the map now: a small pan shows the same ones, nothing to do. */
+  let shownKeys = "";
 
   function getCell(key: string, lotsIndex: LotsIndex, toLonLat: Svy21Projection) {
     let cell = cells.get(key);
@@ -443,9 +445,14 @@ export function createLotsLayerSync(
       }
     }
     if (loaded.includes("unavailable")) {
+      shownKeys = "";
       show(null, lotsIndex.accessed);
       return;
     }
+    if (shownKeys === keys.join(",")) {
+      return;
+    }
+    shownKeys = keys.join(",");
     const seen = new Set<string>();
     const features: Array<LotsFeature> = [];
     for (const lot of loaded.flatMap((cell) => (cell === "unavailable" ? [] : cell))) {
@@ -491,6 +498,7 @@ export function createLotsLayerSync(
       map.removeSource(LOTS_SOURCE_ID);
     }
     painted = null;
+    shownKeys = "";
   }
 
   const onMoveEnd = () => {

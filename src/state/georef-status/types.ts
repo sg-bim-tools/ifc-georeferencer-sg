@@ -54,11 +54,9 @@ export interface SpaceOverlay {
  * state.
  *
  * Findings split by *cause*:
- *   - File-scoped (`unknown-length-unit`, `baked-projected-origin`) are
- *     pure file-load consequences. They never re-fire and are emitted at
- *     the file-load boundary (`worker/metadata.ts` for unit;
- *     `app.tsx::handleFile` for baked-origin), not from a render-time
- *     effect.
+ *   - File-scoped (`baked-projected-origin`) are pure file-load
+ *     consequences. They never re-fire and are emitted at the file-load
+ *     boundary (`app.tsx::handleFile`), not from a render-time effect.
  *   - CRS-scoped (`site-outside-crs`, `helmert-outside-crs`,
  *     `double-baked-origin`, `grid-degraded`, `ifc-site-seed-available`)
  *     can transition when the user picks a different CRS. They flow
@@ -67,7 +65,6 @@ export interface SpaceOverlay {
  *     CRS round-trip.
  */
 export type Finding =
-  | { kind: "unknown-length-unit"; unit: string }
   | { kind: "baked-projected-origin"; origin: XYZ }
   | {
       /** IfcSite.ObjectPlacement carries projected coordinates *and* an
@@ -131,7 +128,6 @@ export interface SeedProposal {
  */
 export function findingKey(finding: Finding): string {
   switch (finding.kind) {
-    case "unknown-length-unit":
     case "baked-projected-origin": {
       return finding.kind;
     }

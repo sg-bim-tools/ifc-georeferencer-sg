@@ -10,6 +10,7 @@ import type { HelmertParams } from "#modules/helmert/solve";
 import {
   AXES_LINE_LAYER_ID,
   AXES_SOURCE_ID,
+  FOOTPRINT_FILL_LAYER_ID,
   IFC_X_AXIS_COLOR,
   IFC_Y_AXIS_COLOR,
   NORTH_AXIS_COLOR,
@@ -187,6 +188,8 @@ function syncLines(map: MlMap, geometry: AxesGeometry | null): void {
   }
 
   map.addSource(AXES_SOURCE_ID, { type: "geojson", data });
+  // Under the site outline, whichever of the two arrives first.
+  const before = map.getLayer(FOOTPRINT_FILL_LAYER_ID)?.id;
   map.addLayer({
     id: AXES_LINE_LAYER_ID,
     type: "line",
@@ -206,7 +209,7 @@ function syncLines(map: MlMap, geometry: AxesGeometry | null): void {
         "#000000",
       ],
     },
-  });
+  }, before);
 }
 
 function syncLabels(
@@ -260,7 +263,6 @@ function syncLabels(
 }
 
 interface LabelOptions {
-  offsetY?: number;
   /** Native hover tooltip. Also makes the label hoverable (pointer-events). */
   title?: string;
 }
@@ -305,7 +307,6 @@ function upsertLabel(
   ].join(";");
   const marker = new maplibregl.Marker({
     element,
-    offset: [0, options.offsetY ?? 0],
   })
     .setLngLat(lngLat)
     .addTo(map);

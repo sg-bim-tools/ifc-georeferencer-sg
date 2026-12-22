@@ -49,11 +49,3 @@ export interface LotMatch {
     siteSharePct: number;
   }>;
 }
-
-/** Card states besides the four match statuses. */
-export type LotCardState =
-  | LotMatchStatus
-  | "no-siteboundary"
-  | "not-placed"
-  | "loading"
-  | "unavailable";

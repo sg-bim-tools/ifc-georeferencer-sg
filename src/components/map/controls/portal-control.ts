@@ -1,3 +1,4 @@
+// Modified from IFC Georeferencer by Bedrock.engineer (Apache-2.0) for IFC Georeferencer SG, 2026. See NOTICE.
 import type { IControl, Map as MlMap } from "maplibre-gl";
 
 /**
@@ -10,31 +11,22 @@ import type { IControl, Map as MlMap } from "maplibre-gl";
  * MapLibre's pointer interactions (pan, zoom, double-click-to-zoom,
  * scroll-wheel) fire on the map canvas. When the portal hosts an
  * interactive widget we don't want those gestures to leak through, so
- * `stopEvents: true` (default) installs a small set of
- * stop-propagation listeners on the element.
+ * the element stops them.
  */
-export interface PortalControlOptions {
-  /** Space-separated class string applied to the root element. */
-  className?: string;
-  /** Stop pointer/wheel events bubbling to the map. Default: true. */
-  stopEvents?: boolean;
+function swallow(event: Event) {
+  event.stopPropagation();
 }
 
 export class PortalControl implements IControl {
   readonly element: HTMLDivElement;
 
-  constructor(options: PortalControlOptions = {}) {
+  constructor() {
     const element = document.createElement("div");
-    element.className = options.className ?? "maplibregl-ctrl";
-    if (options.stopEvents !== false) {
-      const swallow = (event: Event) => {
-        event.stopPropagation();
-      };
-      element.addEventListener("mousedown", swallow);
-      element.addEventListener("pointerdown", swallow);
-      element.addEventListener("dblclick", swallow);
-      element.addEventListener("wheel", swallow);
-    }
+    element.className = "maplibregl-ctrl";
+    element.addEventListener("mousedown", swallow);
+    element.addEventListener("pointerdown", swallow);
+    element.addEventListener("dblclick", swallow);
+    element.addEventListener("wheel", swallow);
     this.element = element;
   }
 

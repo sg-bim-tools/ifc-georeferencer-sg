@@ -9,6 +9,7 @@ import { IFCLENGTHMEASURE, IFCRIGIDOPERATION, type IfcAPI } from "web-ifc";
 import { emitLog } from "#lib/log";
 import type { HelmertParams } from "#modules/helmert/solve";
 import { getApi } from "../api";
+import { dropKeptMeshes } from "../meshes";
 import { deriveIfcMetresPerUnit } from "../metadata";
 import { parseSchema, type IfcSchema } from "../schema";
 import { decimalToDms, findPrimarySiteId } from "../shared";
@@ -103,6 +104,7 @@ export async function fixCorenetSitePlacement(
   modelID: number,
 ): Promise<SitePlacementFixOutcome> {
   const ifcAPI = await getApi();
+  dropKeptMeshes();
   try {
     return moveGeorefToSite(ifcAPI, modelID).match<SitePlacementFixOutcome>(
       (value) => ({ ok: true, value }),
@@ -161,15 +163,6 @@ export async function writeMapConversion(
   const schema = parseSchema(ifcAPI.GetModelSchema(modelID));
   const ifcMetresPerUnit = deriveIfcMetresPerUnit(ifcAPI, modelID);
 
-  // Sync IfcSite.RefLatitude/RefLongitude to the new MapConversion so
-  // Level-20-only consumers see a consistent location, and so the next
-  // re-load of this file doesn't show stale coordinates from the file's
-  // original export. RefElevation is preserved verbatim (see
-  // `SiteReferenceSync` for the vertical-datum reasoning).
-  if (siteReference) {
-    syncSiteReference(ifcAPI, modelID, siteReference);
-  }
-
   const fileHadRigidOperation =
     schema === "IFC4X3" && fileHasRigidOperation(ifcAPI, modelID);
   const target = selectWriteTarget({
@@ -214,7 +207,6 @@ export async function writeMapConversion(
         epsgCode,
         verticalDatum,
         parameters,
-        ifcMetresPerUnit,
       );
       break;
     }
@@ -229,6 +221,15 @@ export async function writeMapConversion(
       );
       break;
     }
+  }
+
+  // Sync IfcSite.RefLatitude/RefLongitude to the new MapConversion so
+  // Level-20-only consumers see a consistent location, and so the next
+  // re-load of this file doesn't show stale coordinates from the file's
+  // original export. RefElevation is preserved verbatim (see
+  // `SiteReferenceSync` for the vertical-datum reasoning).
+  if (siteReference) {
+    syncSiteReference(ifcAPI, modelID, siteReference);
   }
 
   emitLog({

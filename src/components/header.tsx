@@ -16,6 +16,7 @@ const style = { gridArea: "header" };
 
 interface HeaderProps {
   filename: string | null;
+  isLoading: boolean;
   onFile: (file: File) => void;
   isGuideOpen: boolean;
   onToggleGuide: (next: boolean) => void;
@@ -23,6 +24,7 @@ interface HeaderProps {
 
 export function Header({
   filename,
+  isLoading,
   onFile,
   isGuideOpen,
   onToggleGuide,
@@ -106,7 +108,13 @@ export function Header({
             }
           }}
         >
-          <Button variant="secondary" size="md" className="ml-2">
+          {/* Off while a file loads: a second open would mix two models. */}
+          <Button
+            variant="secondary"
+            size="md"
+            className="ml-2"
+            isDisabled={isLoading}
+          >
             <UploadIcon />
             {filename ? "Load different IFC file" : "Load IFC file"}
           </Button>

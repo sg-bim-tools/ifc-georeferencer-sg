@@ -6,8 +6,7 @@
  * SVY21 CRS, and the real-world position on the IfcSite placement (what Fix
  * mode writes; also a Revit shared-coordinates export). The site origin only
  * has to be "projected-sized" (the baked-origin threshold), not inside SG:
- * a Fix that lands outside SG must still read back in this form, or a
- * reopen would offer to move the offset back into IfcMapConversion.
+ * a Fix that lands outside SG must still read back in this form.
  */
 
 import type { XYZ } from "#modules/helmert/solve";
@@ -90,4 +89,20 @@ export function siteFormOrigin(metadata: {
     ...localOrigin,
     rotation: reference ? Math.atan2(reference[1], reference[0]) : 0,
   };
+}
+
+// SVY21 Singapore range, metres (from the reference).
+export const SG_E_MIN = 0;
+export const SG_E_MAX = 56_000;
+export const SG_N_MIN = 15_000;
+export const SG_N_MAX = 60_000;
+
+/** SVY21 E/N (metres) inside the Singapore range. */
+export function inSg(easting: number, northing: number): boolean {
+  return (
+    easting >= SG_E_MIN &&
+    easting <= SG_E_MAX &&
+    northing >= SG_N_MIN &&
+    northing <= SG_N_MAX
+  );
 }

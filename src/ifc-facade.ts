@@ -1,3 +1,4 @@
+// Modified from IFC Georeferencer by Bedrock.engineer (Apache-2.0) for IFC Georeferencer SG, 2026. See NOTICE.
 import * as Comlink from "comlink";
 import { err, ok } from "neverthrow";
 import { emitLog } from "#lib/log";
@@ -120,13 +121,6 @@ export function createIfcFacade(api: IfcWorkerLike): IfcFacade {
     },
     async save() {
       return api.saveModel(requireModel());
-    },
-    async close() {
-      const id = modelID;
-      modelID = null;
-      if (id !== null) {
-        await api.closeModel(id);
-      }
     },
   };
 }
