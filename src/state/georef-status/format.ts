@@ -131,7 +131,8 @@ export function deriveSaveBlockedReason(view: GeorefView): string | null {
 }
 
 /**
- * Non-blocking warning shown above the Save button. Today: saving with a
+ * Non-blocking warning shown above the Save button: an IfcMapConversion on
+ * top of an IfcSite that already has Singapore E/N, or saving with a
  * horizontal-only projected CRS and no VerticalDatum produces a file
  * whose OrthogonalHeight is interpretively ambiguous (recipients have to
  * guess the height reference). We surface this so the user can fix
@@ -141,7 +142,14 @@ export function deriveSaveBlockedReason(view: GeorefView): string | null {
 export function deriveSaveWarning(
   activeCrs: CrsDef | null,
   verticalDatum: string | null,
+  isOffsetDoubled: boolean,
 ): string | null {
+  if (isOffsetDoubled) {
+    return (
+      "The IfcSite already has Singapore E/N, and IfcMapConversion adds " +
+      "E/N on top. RefLatitude/RefLongitude will be left as they are."
+    );
+  }
   if (
     activeCrs?.kind !== "projected" ||
     !needsVerticalDatumHint(activeCrs.code)

@@ -344,6 +344,13 @@ export function SurveyPointsCard({
         Compute transform
       </Button>
 
+      {lastFitPoints?.length === 2 && (
+        <p className="motion-fade-in text-xs text-amber-700 dark:text-amber-300">
+          Two points always fit exactly. Check that Rotation and Scale look
+          right, or add a third point.
+        </p>
+      )}
+
       {lastFitPoints && currentParams && (
         <ResidualsTable
           points={lastFitPoints}

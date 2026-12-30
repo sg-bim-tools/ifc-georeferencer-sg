@@ -16,7 +16,6 @@ interface UseTargetCrsOptions {
    * should round-trip the anchor through lat/lon. */
   currentParams: HelmertParams | null;
   onReproject: (params: HelmertParams) => void;
-  onError: (message: string) => void;
 }
 
 /**
@@ -28,7 +27,6 @@ export function useTargetCrs({
   metadata,
   currentParams,
   onReproject,
-  onError,
 }: UseTargetCrsOptions) {
   const [epsgCode, setEpsgCode] = useState(() =>
     initialEpsgFromMetadata(metadata),
@@ -43,8 +41,12 @@ export function useTargetCrs({
 
   // Counts refused codes: the field restarts from the code that stays.
   const [refusals, setRefusals] = useState(0);
+  // Why the last code was refused. Own state, cleared by the next CRS change
+  // only: pressing Download commits the field and would clear a shared error.
+  const [refusal, setRefusal] = useState<string | null>(null);
 
   async function changeEpsg(nextCode: string) {
+    setRefusal(null);
     const nextEpsg = Number.parseInt(nextCode, 10);
     const previousEpsg = activeCrs?.code ?? strandedEpsg;
     if (
@@ -64,9 +66,9 @@ export function useTargetCrs({
     });
     if (result.isErr() && result.error.kind === "outside-new-crs") {
       setRefusals((previous) => previous + 1);
-      onError(
-        `EPSG:${nextEpsg} doesn't cover this position, so EPSG:${previousEpsg} stays.`,
-      );
+      const message = `EPSG:${nextEpsg} doesn't cover this position, so EPSG:${previousEpsg} stays.`;
+      setRefusal(message);
+      emitLog({ level: "error", message });
       return;
     }
     setEpsgCode(nextCode);
@@ -104,9 +106,21 @@ export function useTargetCrs({
    * we're about to apply.
    */
   function replaceEpsg(nextCode: string) {
+    setRefusal(null);
     setStrandedEpsg(null);
     setEpsgCode(nextCode);
   }
 
-  return { epsgCode, crsState, activeCrs, refusals, changeEpsg, replaceEpsg };
+  return {
+    epsgCode,
+    crsState,
+    activeCrs,
+    refusals,
+    refusal,
+    dismissRefusal: () => {
+      setRefusal(null);
+    },
+    changeEpsg,
+    replaceEpsg,
+  };
 }

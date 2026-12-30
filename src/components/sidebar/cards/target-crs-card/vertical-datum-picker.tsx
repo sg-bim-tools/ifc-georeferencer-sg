@@ -86,6 +86,10 @@ export function VerticalDatumPicker({
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Enter") {
       event.preventDefault();
+      // A highlighted suggestion is picked by the ComboBox itself.
+      if (event.currentTarget.getAttribute("aria-activedescendant")) {
+        return;
+      }
       commitValue(input);
     }
   }

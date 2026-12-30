@@ -91,8 +91,8 @@ export function createHelmertSolver({
 
     // Schema dispatch: IFC 4.3 can faithfully encode the split fit via
     // IfcMapConversionScaled, so we use it there. Pre-4.3 schemas only carry
-    // one isotropic Scale, so we use the joint fit whose (S, H) is co-optimal
-    // for the model the file actually encodes — no round-trip drift.
+    // one isotropic Scale, so we use the joint fit, the model the file
+    // actually encodes — no round-trip drift.
     // See `docs/helmert-scale-handling.md`.
     const solver =
       metadata.schema === "IFC4X3" ? solveHelmertSplit : solveHelmertJoint;
@@ -148,6 +148,12 @@ function helmertErrorMessage(
     }
     case "distance-mismatch": {
       return `${mode === "ignore-existing" ? "The two points" : "The IfcSite and your point"} are ${error.local.toFixed(2)} m apart in the model but ${error.target.toFixed(2)} m apart on the map. Check them for typos.`;
+    }
+    case "height-mismatch": {
+      const heights = `are ${Math.abs(error.local).toFixed(2)} m apart in height in the model but ${Math.abs(error.target).toFixed(2)} m on the map`;
+      return mode === "ignore-existing"
+        ? `The two points ${heights}. Check their Z for typos.`
+        : `The IfcSite and your point ${heights}. Check the Z for typos. If the IfcSite height is wrong, use Survey points only.`;
     }
     case "solver-diverged": {
       return "Solver did not converge — check your survey points for typos or wildly off values.";

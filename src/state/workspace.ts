@@ -33,6 +33,7 @@ import {
   type XYZ,
 } from "#modules/helmert/solve";
 import type { ExistingGeoref, IfcMetadata } from "#modules/ifc/worker";
+import { inSg } from "#modules/ifc/corenet-form";
 import { selectWriteTarget } from "#modules/ifc/worker/georef/select-target";
 
 /**
@@ -384,6 +385,23 @@ export function applyPickedAnchor(arguments_: {
 }
 
 /**
+ * The IfcSite already has Singapore E/N and IfcMapConversion adds an offset
+ * on top, so placement + conversion is not the real position. RefLatitude /
+ * RefLongitude must not be computed from it.
+ */
+export function isOffsetDoubled(
+  siteOrigin: XYZ | null,
+  parameters: HelmertParams | null,
+): boolean {
+  return (
+    siteOrigin !== null &&
+    parameters !== null &&
+    inSg(siteOrigin.x, siteOrigin.y) &&
+    (parameters.easting !== 0 || parameters.northing !== 0)
+  );
+}
+
+/**
  * Predict which entity the writer will emit for the current (schema ×
  * original-file-state × params) triple, so the SaveCard can show a live
  * "Will write" indicator that updates as the user edits rotation/scale.
@@ -423,6 +441,9 @@ export function predictWriteEntity(
     params: parameters,
     fileHadRigidOperation: metadata.rawRigidOperation !== null,
   });
-  const sideEffects = metadata.rawSite ? ["syncs IfcSite RefLat/RefLon"] : [];
+  const sideEffects =
+    metadata.rawSite && !isOffsetDoubled(metadata.localOrigin, parameters)
+      ? ["syncs IfcSite RefLat/RefLon"]
+      : [];
   return { entityName: target.entity, note: target.note, sideEffects };
 }

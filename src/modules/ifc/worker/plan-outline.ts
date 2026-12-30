@@ -125,20 +125,26 @@ function planRings(triangles: ArrayLike<number>): Array<Ring> {
 
   // Weld corners by plan position; keep the first-seen coordinates. The
   // neighbouring cells count too: at x.5 mm float noise picks either one.
-  const corners = new Map<string, Corner>();
+  const corners: Array<Corner> = [];
+  const cells = new Map<string, Array<Corner>>();
   const cornerAt = (x: number, y: number): Corner => {
     const column = Math.round(x / WELD_M);
     const row = Math.round(y / WELD_M);
     for (const right of [0, -1, 1]) {
       for (const above of [0, -1, 1]) {
-        const near = corners.get(`${column + right},${row + above}`);
-        if (near && Math.hypot(near.x - x, near.y - y) < WELD_M) {
+        const near = cells
+          .get(`${column + right},${row + above}`)
+          ?.find((c) => Math.hypot(c.x - x, c.y - y) < WELD_M);
+        if (near) {
           return near;
         }
       }
     }
-    const corner = { key: `${column},${row}`, x, y };
-    corners.set(corner.key, corner);
+    const corner = { id: corners.length, x, y };
+    corners.push(corner);
+    // One cell can hold two corners: its diagonal is longer than 1 mm.
+    const cell = `${column},${row}`;
+    cells.set(cell, [...(cells.get(cell) ?? []), corner]);
     return corner;
   };
 
@@ -155,15 +161,21 @@ function planRings(triangles: ArrayLike<number>): Array<Ring> {
   }
 
   // Split at every corner that lies on them, so solids that share only part
-  // of a side meet edge to edge; each piece once.
-  const byX = [...corners.values()].toSorted((a, b) => a.x - b.x || a.y - b.y);
+  // of a side meet edge to edge; each piece once. Not where two triangles
+  // share the whole side: that isn't outline, and splitting a sliver's side at
+  // its own third corner would cancel the sliver's other two.
+  const wholeKeys = new Set(whole.map(([a, b]) => edgeKey(a, b)));
+  const byX = corners.toSorted((a, b) => a.x - b.x || a.y - b.y);
   const edges = new Map<string, [Corner, Corner]>();
   for (const [a, b] of whole) {
+    if (wholeKeys.has(edgeKey(b, a))) {
+      continue;
+    }
     const path = [a, ...cornersOn(a, b, byX), b];
     for (const [index, to] of path.entries()) {
       const from = path[index - 1];
       if (from) {
-        edges.set(`${from.key}|${to.key}`, [from, to]);
+        edges.set(edgeKey(from, to), [from, to]);
       }
     }
   }
@@ -171,7 +183,7 @@ function planRings(triangles: ArrayLike<number>): Array<Ring> {
   // Outline edges, by start corner.
   const outgoing = new Map<Corner, Array<Corner>>();
   for (const [a, b] of edges.values()) {
-    if (!edges.has(`${b.key}|${a.key}`)) {
+    if (!edges.has(edgeKey(b, a))) {
       const list = outgoing.get(a) ?? [];
       list.push(b);
       outgoing.set(a, list);
@@ -207,9 +219,13 @@ function planRings(triangles: ArrayLike<number>): Array<Ring> {
 }
 
 interface Corner {
-  key: string;
+  id: number;
   x: number;
   y: number;
+}
+
+function edgeKey(from: Corner, to: Corner): string {
+  return `${from.id}|${to.id}`;
 }
 
 /** The corners strictly between `a` and `b` on their line, from a to b. */
@@ -282,7 +298,8 @@ function dropStraightCorners(
   const out: Array<{ x: number; y: number }> = [];
   for (const [index, p] of ring.entries()) {
     const previous = out.at(-1) ?? ring.at(-1);
-    const next = ring[(index + 1) % ring.length];
+    // The first corner may be dropped already: close on the first one kept.
+    const next = ring[index + 1] ?? out[0];
     if (!previous || !next) {
       continue;
     }

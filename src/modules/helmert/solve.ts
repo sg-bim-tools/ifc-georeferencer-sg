@@ -83,8 +83,10 @@ export interface SolveRequest {
 export type HelmertError =
   | { kind: "no-points" }
   | { kind: "collinear-points" }
-  /** Exactly two points, whose distance (metres) differs by more than 1 %. */
+  /** Exactly two points, whose distances (metres) don't agree. */
   | { kind: "distance-mismatch"; local: number; target: number }
+  /** Two points whose height differences (metres) don't agree. */
+  | { kind: "height-mismatch"; local: number; target: number }
   | { kind: "solver-diverged" };
 
 /**
@@ -93,8 +95,7 @@ export type HelmertError =
  *
  * - **`solveHelmertJoint`** (used on pre-4.3): joint isotropic fit
  *   over `(S, θ, E, N, H)` with `Z' = S·z + H`. Sets all three scale
- *   axes equal. The chosen `(S, H)` is co-optimal for the model the
- *   single-Scale schema actually encodes — no round-trip drift.
+ *   axes equal, as the single-Scale schema does — no round-trip drift.
  *
  * - **`solveHelmertSplit`** (used on IFC 4.3): horizontal-only fit
  *   over `(S, θ, E, N)` with `Z' = z + H`, `H = mean(t.z − z)` closed-form.
@@ -104,15 +105,10 @@ export type HelmertError =
  *
  * Background on why the two: `S` exists to absorb the projected CRS's
  * combined scale factor — a horizontal-only effect (projections distort
- * XY metres but leave vertical metres alone). A joint fit lets Z residuals
- * tug on `S` in proportion to `Z² / (X² + Y² + Z²)` per point, biasing the
- * horizontal scale toward 1 away from the true CSF. The Flask app
- * (`app.py:460-477`) and most peer tools do the joint fit; on pre-4.3 we
- * do too, because the round-trip-drift cost of the split (sub-cm Z bias
- * per `(S − 1) · z`) outweighs the unbiased-S gain (~4 ppm = sub-mm at
- * building footprint scale) on schemas that can only carry one isotropic
- * Scale. On 4.3 the schema can carry the asymmetry, so we use the split
- * and the trade flips.
+ * XY metres but leave vertical metres alone). So both fits take `S` from XY
+ * only: a wrong height must not change the horizontal scale and position.
+ * They differ in Z: pre-4.3 schemas carry one isotropic Scale, so the joint
+ * fit applies `S` to Z too; on 4.3 `zScale` stays 1.
  *
  * With exactly 1 point pair both branches fall back to a closed-form
  * single-point solver: `S = 1`, θ from the IFC TrueNorth direction,
@@ -258,8 +254,8 @@ export function buildPointList(source: SurveySource): Array<PointPair> {
 /**
  * Joint isotropic 5-parameter fit. Used on schemas that can only carry
  * one Scale field (IFC4 / 4 ADD2 / 2X3). Sets `xScale = yScale = zScale =
- * fitted S`. The chosen `(S, H)` is co-optimal for `Z' = S·z + H` — the
- * model the file actually encodes — so save → re-read has no drift.
+ * fitted S`, the model the file actually encodes, so save → re-read has no
+ * drift.
  */
 export function solveHelmertJoint(
   points: Array<PointPair>,
@@ -312,9 +308,10 @@ export function solveHelmertSplit(
 
 /**
  * Two points are enough for a fit, but always fit exactly: a typo would turn
- * into a wrong scale with zero residuals. So their distance must agree within
- * 1 % (a map projection changes it far less in Singapore). Three or more
- * points must not lie on a line.
+ * into a wrong scale or rotation with zero residuals. So their distance must
+ * agree within 0.1 % (UTM changes it by at most 0.04 %) plus 3 cm of survey
+ * error, and their height difference within 10 cm. Three or more points must
+ * not lie on a line.
  */
 function checkLayout(points: ReadonlyArray<PointPair>): HelmertError | null {
   const [a, b] = points;
@@ -326,8 +323,13 @@ function checkLayout(points: ReadonlyArray<PointPair>): HelmertError | null {
   if (local < 1e-3) {
     return { kind: "collinear-points" };
   }
-  return Math.abs(target / local - 1) > 0.01
-    ? { kind: "distance-mismatch", local, target }
+  if (Math.abs(target - local) > 0.001 * local + 0.03) {
+    return { kind: "distance-mismatch", local, target };
+  }
+  const localZ = b.local.z - a.local.z;
+  const targetZ = b.target.z - a.target.z;
+  return Math.abs(targetZ - localZ) > 0.1
+    ? { kind: "height-mismatch", local: localZ, target: targetZ }
     : null;
 }
 
@@ -424,8 +426,8 @@ export function solveSinglePointFallback(
  * the ratio of the matching sums, so any rotation is found exactly, however
  * far it is from TrueNorth, and S is never negative.
  *
- * `joint`: one S for all axes (`Z' = S·z + H`), so Z also counts towards S.
- * `split`: S from XY only, `Z' = z + H`.
+ * S always comes from XY only: a wrong height must not move the plan.
+ * `joint`: one S for all axes (`Z' = S·z + H`). `split`: `Z' = z + H`.
  */
 function solveLeastSquares(
   points: ReadonlyArray<PointPair>,
@@ -437,27 +439,18 @@ function solveLeastSquares(
   let dot = 0;
   let cross = 0;
   let localXY = 0;
-  let dotZ = 0;
-  let localZ = 0;
   for (const p of points) {
     const lx = p.local.x - local.x;
     const ly = p.local.y - local.y;
-    const lz = p.local.z - local.z;
     const tx = p.target.x - target.x;
     const ty = p.target.y - target.y;
     dot += lx * tx + ly * ty;
     cross += lx * ty - ly * tx;
     localXY += lx * lx + ly * ly;
-    dotZ += lz * (p.target.z - target.z);
-    localZ += lz * lz;
   }
 
   const rotation = Math.atan2(cross, dot);
-  const matchedXY = Math.hypot(dot, cross);
-  const scale =
-    kind === "joint"
-      ? (matchedXY + dotZ) / (localXY + localZ)
-      : matchedXY / localXY;
+  const scale = Math.hypot(dot, cross) / localXY;
   // Also false for NaN. Zero or less: the targets don't match the local layout.
   if (!(scale > 0) || !Number.isFinite(scale)) {
     return err({ kind: "solver-diverged" });
@@ -475,6 +468,25 @@ function solveLeastSquares(
     northing: target.y - scale * (sin * local.x + cos * local.y),
     height: target.z - zScale * local.z,
   });
+}
+
+/**
+ * Shift E/N/H so the centre of the survey points stays where it was surveyed.
+ * For a scale edited after a fit: with the fitted E/N kept, the model would
+ * move by the scale change × its distance from the IFC origin.
+ */
+export function keepSurveyCentre(
+  points: ReadonlyArray<PointPair>,
+  parameters: HelmertParams,
+): HelmertParams {
+  const target = meanOf(points.map((p) => p.target));
+  const now = applyHelmert(meanOf(points.map((p) => p.local)), parameters);
+  return {
+    ...parameters,
+    easting: parameters.easting + target.x - now.x,
+    northing: parameters.northing + target.y - now.y,
+    height: parameters.height + target.z - now.z,
+  };
 }
 
 function meanOf(points: ReadonlyArray<XYZ>): XYZ {
