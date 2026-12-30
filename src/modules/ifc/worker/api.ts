@@ -49,18 +49,40 @@ declare class FileReaderSync {
   readAsArrayBuffer(blob: Blob): ArrayBuffer;
 }
 
+/** The last 64 KB of real text, upper-cased: blanks and NULs may pad the end. */
+async function readTail(file: File): Promise<string> {
+  let end = file.size;
+  while (end > 0) {
+    const start = Math.max(0, end - 65_536);
+    const text = await file.slice(start, end).text();
+    if (/[^\s\0]/.test(text)) {
+      const before = await file.slice(Math.max(0, start - 65_536), start).text();
+      return (before + text).toUpperCase();
+    }
+    end = start;
+  }
+  return "";
+}
+
+function isDataClosed(tail: string): boolean {
+  return tail.lastIndexOf("ENDSEC") > tail.lastIndexOf("DATA;");
+}
+
 export async function openModel(
   file: File,
   onProgress?: (fraction: number) => void,
 ): Promise<number> {
-  const head = await file.slice(0, 4096).text();
+  const head = await file.slice(0, 65_536).text();
   if (!head.includes("ISO-10303-21")) {
     throw new Error("This is not a valid IFC file (no ISO-10303-21 header).");
   }
   // web-ifc never returns on a file that was cut off part-way, so the DATA
   // section must be closed (the header has its own ENDSEC).
-  const tail = await file.slice(-65_536).text();
-  if (tail.lastIndexOf("ENDSEC") <= tail.lastIndexOf("DATA;")) {
+  const tail = await readTail(file);
+  if (
+    !isDataClosed(tail) &&
+    !isDataClosed(tail.replaceAll(/\/\*[\s\S]*?\*\//g, ""))
+  ) {
     throw new Error(
       "This IFC file is incomplete (its end is missing). Export or copy it again.",
     );

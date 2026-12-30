@@ -77,6 +77,13 @@ export type SitePlacementFixError =
       shiftMetres: number;
       message: string;
     }
+  /** Already in this form, but with a Scale that isn't plain unit conversion. */
+  | {
+      kind: "scale-left-over";
+      scale: number;
+      shiftMetres: number;
+      message: string;
+    }
   | { kind: "site-already-in-sg"; message: string }
   | { kind: "boundary-already-in-sg"; message: string }
   | { kind: "invalid-placement"; placementId: number; message: string };
@@ -276,6 +283,24 @@ function prepareFix(
         "SITEBOUNDARY already has Singapore coordinates and IfcMapConversion would move it again. Re-export with the SVY21 E/N on the IfcSite.",
     });
   }
+  const geometricScale =
+    scale / mapConversionUnitFactor(toMetres, mapUnitMetresPerUnit);
+  // Version 1.0.0 wrote E/N ÷ Scale on the IfcSite and left the Scale here:
+  // every check passes, but the IfcSite is off. 1 cm, not 1 mm: a Scale of
+  // 0.001 stored in 32 bits is 2 mm off in Singapore and harmless.
+  if (!movesPlacements && siteNow != null && poseInSg(siteNow.pose)) {
+    const { easting, northing, height: siteHeight } = siteNow.pose;
+    const leftOver =
+      Math.abs(geometricScale - 1) * Math.hypot(easting, northing, siteHeight);
+    if (leftOver > 0.01) {
+      return err({
+        kind: "scale-left-over",
+        scale: geometricScale,
+        shiftMetres: leftOver,
+        message: `IfcMapConversion is zero but scales the model by ${geometricScale}: the IfcSite may be ${leftOver.toFixed(3)} m off.`,
+      });
+    }
+  }
   if (alreadyDone && crsName === TARGET_CRS_NAME) {
     return ok({
       plan: {
@@ -315,8 +340,6 @@ function prepareFix(
     shift[2] * toMetres - height * mapUnitMetresPerUnit,
   );
   if (shiftMetres > 0.001) {
-    const geometricScale =
-      scale / mapConversionUnitFactor(toMetres, mapUnitMetresPerUnit);
     return err({
       kind: "scale-not-one",
       scale: geometricScale,

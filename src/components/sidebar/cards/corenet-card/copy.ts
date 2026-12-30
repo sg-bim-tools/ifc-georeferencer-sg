@@ -58,10 +58,20 @@ export function refusalText(
     }
     case "scale-not-one": {
       return {
-        lead: `Scale is ${Number(error.scale.toPrecision(7))}, not 1.`,
+        lead: `Scale is ${Number(error.scale.toPrecision(10))}, not 1.`,
         text: ` CORENET X reads only the IfcSite, which would land ${error.shiftMetres.toFixed(error.shiftMetres < 1 ? 3 : 1)} m off.`,
         steps: [
           "In Rotation & scale, set Scale to 1. In Check, press Download georeferenced IFC, then come back to Fix.",
+          "Opened again after a survey fit? Fit the same points again before you set Scale, or the model moves.",
+        ],
+      };
+    }
+    case "scale-left-over": {
+      return {
+        lead: `Scale is ${Number(error.scale.toPrecision(10))}, not 1.`,
+        text: ` If version 1.0.0 of this app fixed this file, its IfcSite is ${error.shiftMetres.toFixed(error.shiftMetres < 1 ? 3 : 1)} m off.`,
+        steps: [
+          "Go back to the original export, georeference it with Scale 1, then run Fix on that file.",
         ],
       };
     }

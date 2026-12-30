@@ -312,6 +312,18 @@ export function CorenetCard({
           ) : (
             <>
               {rows(true)}
+              {/* Every check passes on such a file, so say it here too. */}
+              {plan?.ok === false && plan.error.kind === "scale-left-over" && (
+                <RefusalNotice
+                  error={plan.error}
+                  atClick={false}
+                  siteIsPlaced
+                  onGoToReferencePoint={onGoToReferencePoint}
+                  onGoToCheck={() => {
+                    onTabChange("check");
+                  }}
+                />
+              )}
               {noticeNode}
             </>
           )}

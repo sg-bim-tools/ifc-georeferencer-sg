@@ -23,7 +23,7 @@ import {
 import { deriveSaveStripMode, isSiteInSg } from "#state/corenet-panel";
 import { triggerDownload } from "#lib/download";
 import { emitLog } from "#lib/log";
-import { type HelmertParams } from "#modules/helmert/solve";
+import { keepSurveyCentre, type HelmertParams } from "#modules/helmert/solve";
 import type { IfcMetadata } from "#modules/ifc/worker";
 import { getIfc } from "../ifc-api";
 import {
@@ -48,6 +48,7 @@ import {
   anchorSurveyPoints,
   initialAnchor,
   initialEpsgFromMetadata,
+  isOffsetDoubled,
   makeAnchorReducer,
   predictWriteEntity,
 } from "#state/workspace";
@@ -109,16 +110,23 @@ export function Workspace({
     setErrorNote(null);
   }
 
-  const { epsgCode, crsState, activeCrs, refusals, changeEpsg, replaceEpsg } =
-    useTargetCrs({
-      metadata,
-      currentParams: anchorParams(anchor),
-      onReproject: (params) => {
-        dispatchAnchor({ type: "paramsReplaced", params });
-        frameNow(nextSignalsAfter(params));
-      },
-      onError: reportError,
-    });
+  const {
+    epsgCode,
+    crsState,
+    activeCrs,
+    refusals,
+    refusal: crsRefusal,
+    dismissRefusal: dismissCrsRefusal,
+    changeEpsg,
+    replaceEpsg,
+  } = useTargetCrs({
+    metadata,
+    currentParams: anchorParams(anchor),
+    onReproject: (params) => {
+      dispatchAnchor({ type: "paramsReplaced", params });
+      frameNow(nextSignalsAfter(params));
+    },
+  });
 
   // Vertical datum is independent of the horizontal CRS lookup. IFC
   // stores it as a free-form IfcIdentifier, not an EPSG code, so it lives
@@ -189,7 +197,11 @@ export function Workspace({
 
   const pickBlockedReason = derivePickBlockedReason(view, activeCrs);
   const saveBlockedReason = deriveSaveBlockedReason(view);
-  const saveWarning = deriveSaveWarning(activeCrs, verticalDatum);
+  const saveWarning = deriveSaveWarning(
+    activeCrs,
+    verticalDatum,
+    isOffsetDoubled(metadata.localOrigin, effectiveParameters),
+  );
 
   const footprintOutline = useExtractedFootprint(extractEpoch);
   const footprintLocal = footprintOutline?.ring ?? null;
@@ -645,7 +657,15 @@ export function Workspace({
       <Sidebar
         saveCard={
           <>
-            <ErrorNote note={errorNote} onDismiss={clearError} />
+            <ErrorNote
+              note={
+                errorNote ??
+                (crsRefusal === null
+                  ? null
+                  : { message: crsRefusal, at: refusals })
+              }
+              onDismiss={errorNote ? clearError : dismissCrsRefusal}
+            />
             {saveCard}
           </>
         }
@@ -819,6 +839,19 @@ export function Workspace({
             provenance={provenance}
             onParametersChange={(params: HelmertParams) => {
               clearError();
+              // A new scale after a survey fit: the points stay in place, and
+              // the residuals show what the new scale costs.
+              if (
+                lastFitPoints &&
+                params.rotation === displayParameters?.rotation
+              ) {
+                dispatchAnchor({
+                  type: "solved",
+                  params: keepSurveyCentre(lastFitPoints, params),
+                  points: lastFitPoints,
+                });
+                return;
+              }
               dispatchAnchor({ type: "edited", params });
             }}
             metadata={metadata}

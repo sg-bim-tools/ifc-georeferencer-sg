@@ -7,6 +7,7 @@ import {
 } from "#modules/helmert/solve";
 import type { IfcFacade } from "#modules/ifc/facade";
 import type { SiteReferenceSync } from "#modules/ifc/worker";
+import { isOffsetDoubled } from "#state/workspace";
 import { emitLog } from "../../lib/log";
 
 /**
@@ -23,10 +24,12 @@ export async function writeMapConversionToWorker(arguments_: {
 }): Promise<void> {
   const { ifc, parameters, activeCrs, verticalDatum, siteOrigin } = arguments_;
 
-  const siteReference = deriveSiteReference(
-    activeCrs,
-    applyHelmert(siteOrigin ?? { x: 0, y: 0, z: 0 }, parameters),
-  );
+  const siteReference = isOffsetDoubled(siteOrigin, parameters)
+    ? null
+    : deriveSiteReference(
+        activeCrs,
+        applyHelmert(siteOrigin ?? { x: 0, y: 0, z: 0 }, parameters),
+      );
 
   // For compound the vertical datum is already encoded in Name, so
   // writing VerticalDatum on top would be redundant (and risks

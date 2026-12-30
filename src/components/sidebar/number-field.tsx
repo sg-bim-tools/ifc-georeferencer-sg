@@ -72,13 +72,14 @@ export function NumberField({
   // an arrow key, the wheel or a stepper, and add the step ourselves.
   const inputRef = useRef<HTMLInputElement>(null);
   const isSteppingRef = useRef(false);
+  const hasTypedRef = useRef(false);
 
   function steppedFrom(snapped: number): number {
     const shown = inputRef.current?.value ?? "";
     // Typed but not yet committed text steps from what it says.
     const base =
       value === null || shown !== formatter.format(value)
-        ? Number.parseFloat(shown)
+        ? Number.parseFloat(shown.replaceAll(/[\s,]/g, ""))
         : value;
     const next = base + Math.sign(snapped - base) * (step ?? 1);
     // 12 digits: drops float noise (0.1 + 0.2), keeps 0.001 mm on E/N.
@@ -88,11 +89,14 @@ export function NumberField({
     <AriaNumberField
       value={value ?? undefined}
       onChange={(next) => {
-        // Leaving a field re-commits its rounded text. Same text = no edit:
-        // keep the exact value.
+        // Leaving a field re-commits its rounded text. Same text and nothing
+        // typed = no edit: keep the exact value. A typed "1" replaces a
+        // 0.9999999 that only looks like 1.
         const isSameText =
           value !== null && formatter.format(next) === formatter.format(value);
-        if (Number.isFinite(next) && !isSameText) {
+        const isEdit = hasTypedRef.current || !isSameText;
+        hasTypedRef.current = false;
+        if (Number.isFinite(next) && isEdit) {
           onChange(isSteppingRef.current ? steppedFrom(next) : next);
         }
       }}
@@ -123,8 +127,12 @@ export function NumberField({
         onClickCapture={(event) => {
           isSteppingRef.current = event.target !== inputRef.current;
         }}
+        onFocusCapture={() => {
+          hasTypedRef.current = false;
+        }}
         onInputCapture={() => {
           isSteppingRef.current = false;
+          hasTypedRef.current = true;
         }}
         onBlurCapture={() => {
           isSteppingRef.current = false;

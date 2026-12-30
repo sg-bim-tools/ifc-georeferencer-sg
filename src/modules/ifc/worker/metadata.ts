@@ -223,7 +223,11 @@ export async function readMetadata(modelID: number): Promise<IfcMetadata> {
   );
   const metadata: IfcMetadata = {
     schema,
-    siteReference: readSiteReference(site, ifcMetresPerUnit),
+    siteReference: readSiteReference(
+      site,
+      ifcMetresPerUnit,
+      localOrigin?.z ?? 0,
+    ),
     rawSite: readRawSite(site, ifcMetresPerUnit),
     localOrigin,
     lengthUnit,
@@ -340,6 +344,7 @@ function flattenReference(ifcAPI: IfcAPI, modelID: number, ref: any): any {
 function readSiteReference(
   site: any,
   ifcMetresPerUnit: number,
+  localZ: number,
 ): { latitude: number; longitude: number; elevation: number } | null {
   if (!site) {
     return null;
@@ -350,8 +355,11 @@ function readSiteReference(
   if (lat == null || lon == null || !isValidLatLon({ lat, lon })) {
     return null;
   }
-  const elev = Number(rawValue(site.RefElevation) ?? 0) * ifcMetresPerUnit;
-  return { latitude: lat, longitude: lon, elevation: elev };
+  // No RefElevation is not sea level: keep the height the IfcSite is modelled at.
+  const refElevation = rawValue(site.RefElevation);
+  const elevation =
+    refElevation == null ? localZ : Number(refElevation) * ifcMetresPerUnit;
+  return { latitude: lat, longitude: lon, elevation };
 }
 
 function readRawSite(site: any, ifcMetresPerUnit: number): RawSite | null {

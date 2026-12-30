@@ -229,7 +229,17 @@ export async function writeMapConversion(
   // original export. RefElevation is preserved verbatim (see
   // `SiteReferenceSync` for the vertical-datum reasoning).
   if (siteReference) {
-    syncSiteReference(ifcAPI, modelID, siteReference);
+    // web-ifc can't write back an IfcSite with raw non-UTF-8 characters in its
+    // name. That must not stop the save: IfcMapConversion is written already.
+    try {
+      syncSiteReference(ifcAPI, modelID, siteReference);
+    } catch (error) {
+      emitLog({
+        level: "warn",
+        source: "worker",
+        message: `Couldn't update IfcSite RefLatitude/RefLongitude, left as they were: ${error instanceof Error ? error.message : String(error)}`,
+      });
+    }
   }
 
   emitLog({

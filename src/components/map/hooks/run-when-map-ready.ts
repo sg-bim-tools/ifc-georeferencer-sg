@@ -23,7 +23,10 @@ import { STYLE_BASEMAPS } from "../layers/registry";
  * Returns a cleanup suitable for direct return from `useEffect`.
  */
 export function runWhenMapReady(map: MlMap, apply: () => void): () => void {
-  if (STYLE_BASEMAPS.some((b) => map.getLayer(b.layer.id))) {
+  // `getLayer` throws while there is no style: MapLibre drops it when the
+  // graphics context is lost, until the browser restores the context.
+  const style: unknown = map.style;
+  if (style && STYLE_BASEMAPS.some((b) => map.getLayer(b.layer.id))) {
     apply();
     return () => {
       /* empty */

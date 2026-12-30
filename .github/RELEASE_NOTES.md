@@ -1,4 +1,4 @@
-Fixes from a full review of the app. **If you use 1.0.0, switch to this version**: 1.0.0 doubled every apostrophe in the IFC file each time it saved. If a file you saved with 1.0.0 has names with doubled apostrophes, go back to the original export and save it again with this version.
+Fixes from a full review of the app. **If you use 1.0.0, switch to this version**: 1.0.0 doubled every apostrophe in the IFC file each time it saved. If a file you saved with 1.0.0 has names with doubled apostrophes, go back to the original export and save it again with this version. The same goes for files that 1.0.0's **Fix** wrote from a survey fit with a `Scale` other than 1: their `IfcSite` can be metres off, and Fix now says so when you open them.
 
 **Open the app:** https://sg-bim-tools.github.io/ifc-georeferencer-sg/ (runs in your browser; your model never leaves your computer)
 
