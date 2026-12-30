@@ -30,6 +30,11 @@ export interface IfcFacade {
    * 0 and 1 during parsing.
    */
   open(file: File, onProgress?: (fraction: number) => void): Promise<void>;
+  /**
+   * Run a write + save as one job: an `open` called meanwhile waits for it,
+   * else the model would close before it is saved.
+   */
+  exclusive<T>(job: () => Promise<T>): Promise<T>;
   /** Read georeferencing metadata from the currently open model. */
   readMetadata(): Promise<IfcMetadata>;
   /**

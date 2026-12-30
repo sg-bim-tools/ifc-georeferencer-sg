@@ -64,7 +64,13 @@ export function useTargetCrs({
       previousEpsg,
       nextEpsg,
     });
-    if (result.isErr() && result.error.kind === "outside-new-crs") {
+    // 3414 is never refused: the app tells people to set it. E/N that don't
+    // fit SVY21 then show as invalid, which blocks the download.
+    if (
+      result.isErr() &&
+      result.error.kind === "outside-new-crs" &&
+      nextEpsg !== 3414
+    ) {
       setRefusals((previous) => previous + 1);
       const message = `EPSG:${nextEpsg} doesn't cover this position, so EPSG:${previousEpsg} stays.`;
       setRefusal(message);
@@ -88,7 +94,7 @@ export function useTargetCrs({
       setStrandedEpsg(null);
       emitLog({
         level: "warn",
-        message: `E/N aren't valid in EPSG:${previousEpsg}: kept unchanged for EPSG:${nextEpsg}`,
+        message: `E/N don't fit EPSG:${previousEpsg}: kept unchanged for EPSG:${nextEpsg}`,
       });
       return;
     }

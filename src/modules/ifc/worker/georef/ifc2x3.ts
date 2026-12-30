@@ -137,6 +137,7 @@ export function readGeorefIfc2x3(
   const epsetUnit = resolveEpsetLengthUnit({
     crsMapUnitLabel: rawProjectedCrs?.mapUnit ?? null,
     onDiskScale: fileScale,
+    onDiskNorthing: onDiskN,
     ifcMetresPerUnit,
   });
   // No Scale = just convert units, as on IFC4 (`readMapConversionScale`).
@@ -247,6 +248,9 @@ function readRawProjectedCrsIfc2x3(
   };
 }
 
+/** No CRS has a larger northing (Web Mercator ends at 20 048 966 m). */
+const MAX_NORTHING_M = 21_000_000;
+
 /**
  * Which unit ePSet_MapConversion's Eastings/Northings/OrthogonalHeight are
  * in. The bSI guide defines the ePsets with no unit mechanism at all (its
@@ -268,7 +272,8 @@ function readRawProjectedCrsIfc2x3(
  *     0.001) and would silently shift Eastings by metres if used raw —
  *     see `snapToKnownUnitFactor`. A snap that lands on the project unit
  *     IS the legacy convention, reported as the project-unit fallback.
- *     With no Scale at all: metres, as IFC4 without a MapUnit.
+ *     With no Scale at all: metres, as IFC4 without a MapUnit, unless the
+ *     northing is then further than any place on Earth: project units.
  *  3. Project units — the pre-fix assumption, kept as the terminal
  *     fallback so legacy files keep reading identically.
  *
@@ -282,13 +287,15 @@ function readRawProjectedCrsIfc2x3(
 function resolveEpsetLengthUnit(arguments_: {
   crsMapUnitLabel: string | null;
   onDiskScale: number | null;
+  onDiskNorthing: number;
   ifcMetresPerUnit: number;
 }): {
   metresPerUnit: number;
   status: RawProjectedCrs["mapUnitStatus"];
   unitName: string | null;
 } {
-  const { crsMapUnitLabel, onDiskScale, ifcMetresPerUnit } = arguments_;
+  const { crsMapUnitLabel, onDiskScale, onDiskNorthing, ifcMetresPerUnit } =
+    arguments_;
 
   if (crsMapUnitLabel != null) {
     const metres = unitToMetres(crsMapUnitLabel);
@@ -307,7 +314,12 @@ function resolveEpsetLengthUnit(arguments_: {
   }
 
   if (onDiskScale === null) {
-    return { metresPerUnit: 1, status: "absent", unitName: "METRE" };
+    return {
+      metresPerUnit:
+        Math.abs(onDiskNorthing) > MAX_NORTHING_M ? ifcMetresPerUnit : 1,
+      status: "absent",
+      unitName: null,
+    };
   }
 
   const snapped = snapToKnownUnitFactor(ifcMetresPerUnit / onDiskScale);

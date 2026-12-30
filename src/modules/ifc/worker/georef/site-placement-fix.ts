@@ -219,14 +219,6 @@ function prepareFix(
   const crs = ifcAPI.GetLine(modelID, crsID, false);
   const crsName =
     rawValue(crs.Name) == null ? null : String(rawValue(crs.Name));
-  if (!isSvy21CrsName(crsName)) {
-    return err({
-      kind: "crs-not-svy21",
-      name: crsName,
-      message: `IfcProjectedCRS is '${crsName ?? "unnamed"}', not SVY21 (EPSG:3414).`,
-    });
-  }
-
   const eastings = numberOr(mc.Eastings, 0);
   const northings = numberOr(mc.Northings, 0);
   const height = numberOr(mc.OrthogonalHeight, 0);
@@ -266,6 +258,18 @@ function prepareFix(
     height === 0 &&
     isUnrotatedXAxis(abscissa, ordinate)
   );
+  // A wrong name on a zero IfcMapConversion is only a label: the IfcSite holds
+  // the SVY21 E/N, so Fix renames it.
+  if (
+    !isSvy21CrsName(crsName) &&
+    (movesPlacements || siteNow == null || !poseInSg(siteNow.pose))
+  ) {
+    return err({
+      kind: "crs-not-svy21",
+      name: crsName,
+      message: `IfcProjectedCRS is '${crsName ?? "unnamed"}', not SVY21 (EPSG:3414).`,
+    });
+  }
   // The IfcSite already carries SVY21 E/N: applying IfcMapConversion on top
   // (offset, height or rotation) would move the model twice.
   if (movesPlacements && siteNow != null && poseInSg(siteNow.pose)) {
@@ -474,6 +478,13 @@ function prepareFix(
     }
     if (crsName !== TARGET_CRS_NAME) {
       crs.Name = ifcAPI.CreateIfcType(modelID, IFCLABEL, TARGET_CRS_NAME);
+      if (!isSvy21CrsName(crsName)) {
+        // They describe the old CRS.
+        crs.Description = null;
+        crs.GeodeticDatum = null;
+        crs.MapProjection = null;
+        crs.MapZone = null;
+      }
       writeLine(ifcAPI, modelID, crs);
     }
 
@@ -495,8 +506,7 @@ function siteAlreadyInSg(): Result<never, SitePlacementFixError> {
 
 /**
  * The IfcSite carries the SVY21 E/N and there is no IfcMapConversion: name the
- * CRS and add a zero IfcMapConversion. No placement moves. An IfcProjectedCRS
- * that names another CRS contradicts the E/N, so that is refused.
+ * CRS and add a zero IfcMapConversion. No placement moves.
  */
 function prepareZeroConversion(
   ifcAPI: IfcAPI,
@@ -509,14 +519,6 @@ function prepareZeroConversion(
   // Any SVY21 one counts, as in Check.
   const all = resolvableLines(ifcAPI, modelID, IFCPROJECTEDCRS);
   const crs = all.find((line) => isSvy21CrsName(nameOf(line))) ?? all[0];
-  const crsName = nameOf(crs);
-  if (crs && !isSvy21CrsName(crsName)) {
-    return err({
-      kind: "crs-not-svy21",
-      name: crsName,
-      message: `IfcProjectedCRS is '${crsName ?? "unnamed"}', not SVY21 (EPSG:3414).`,
-    });
-  }
   const verticalDatum = rawValue(crs?.VerticalDatum);
   return ok({
     plan: {

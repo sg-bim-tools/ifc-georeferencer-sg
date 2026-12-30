@@ -63,15 +63,16 @@ export function useIfcWrite({
       try {
         const ifc = getIfc();
 
-        await writeMapConversionToWorker({
-          ifc,
-          parameters,
-          activeCrs,
-          verticalDatum,
-          siteOrigin,
+        const blob = await ifc.exclusive(async () => {
+          await writeMapConversionToWorker({
+            ifc,
+            parameters,
+            activeCrs,
+            verticalDatum,
+            siteOrigin,
+          });
+          return ifc.save();
         });
-
-        const blob = await ifc.save();
 
         triggerDownload(blob, `ifc-georeferencer-${filename}`);
 

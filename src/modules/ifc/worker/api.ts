@@ -17,6 +17,7 @@ import { IfcAPI } from "web-ifc";
 import wasmUrl from "web-ifc/web-ifc.wasm?url";
 import { emitLog } from "#lib/log";
 import { stampHeaderPreprocessor } from "./header";
+import { createRealDotter } from "./real-dots";
 import { dropKeptMeshes } from "./meshes";
 import { LOADER_SETTINGS } from "./loader-settings";
 
@@ -153,12 +154,17 @@ export async function saveModel(modelID: number): Promise<Blob> {
   // Uint8Array(length) gives us Uint8Array<ArrayBuffer>; set() copies the
   // bytes out of the WASM-backed memory before the next callback.
   const chunks: Array<Uint8Array<ArrayBuffer>> = [];
+  const addRealDots = createRealDotter();
   ifcAPI.SaveModelToCallback(modelID, (data) => {
     const copy = new Uint8Array(data.byteLength);
     copy.set(data);
-    chunks.push(copy);
+    chunks.push(...addRealDots(copy));
   });
   const raw = new Blob(chunks, { type: "application/octet-stream" });
+  // web-ifc writes nothing for a model that was closed.
+  if (raw.size === 0) {
+    throw new Error("The model is no longer open. Load the file again.");
+  }
   return stampHeaderPreprocessor(raw);
 }
 
