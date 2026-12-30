@@ -26,7 +26,7 @@ export function nextStep(
     case "crs-svy21": {
       // Only when the IfcSite already holds the position (else no Fix).
       if (context.fixPossible) {
-        return <>{context.fixLink} can add it. Nothing moves.</>;
+        return <>{context.fixLink} can set it. Nothing moves.</>;
       }
       if (context.needsIfc4) {
         return "Re-export from Revit as IFC4, then load the new file.";

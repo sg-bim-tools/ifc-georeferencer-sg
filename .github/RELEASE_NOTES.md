@@ -3,8 +3,8 @@ Fixes from a full review of the app. **If you use 1.0.0, switch to this version*
 **Open the app:** https://sg-bim-tools.github.io/ifc-georeferencer-sg/ (runs in your browser; your model never leaves your computer)
 
 ### What's new
-- **Saving:** apostrophes stay as they are; saving an IFC2X3 file twice works; CRS details are kept; cut-off or non-IFC files are refused instead of hanging.
-- **Fix:** adds EPSG:3414 when the `IfcSite` is already in Singapore and there is no `IfcMapConversion` (nothing moves). Refuses when `Scale` is not plain unit conversion, because the `IfcSite` would land off.
+- **Saving:** apostrophes stay as they are; saving an IFC2X3 file twice works; CRS details are kept; cut-off or non-IFC files are refused instead of hanging. Loading another file while one is saving no longer gives an empty download.
+- **Fix:** adds EPSG:3414 when the `IfcSite` is already in Singapore and there is no `IfcMapConversion` (nothing moves). Refuses when `Scale` is not plain unit conversion, because the `IfcSite` would land off. Also names EPSG:3414 when the `IfcSite` is in Singapore but the CRS has another name.
 - **Survey points:** exact fit at any rotation, works with 2 points, and says when their distances don't match.
 - **Map:** outlines of stacked or side-by-side site boundary solids are right; saved map images show the axes and markers; going from 3D back to 2D returns to the model.
 - **Sidebar:** tabbing no longer rounds values, small errors no longer close the model, a CRS that doesn't cover the site is refused, and the advice texts are clearer.

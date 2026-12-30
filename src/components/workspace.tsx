@@ -791,6 +791,7 @@ export function Workspace({
                       onResetToFile={() => {
                         clearError();
                         dispatchAnchor({ type: "resetToFile" });
+                        setVerticalDatum(metadata.verticalDatumHint);
                         // The file's E/N belong to the file's CRS.
                         const fileEpsg = initialEpsgFromMetadata(metadata);
                         if (fileEpsg !== epsgCode) {

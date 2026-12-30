@@ -33,6 +33,7 @@ export function createIfcFacade(api: IfcWorkerLike): IfcFacade {
   let modelID: number | null = null;
   let fixLock = false;
   let siteFormLock = false;
+  let runningJob: Promise<unknown> = Promise.resolve();
 
   function requireModel(): number {
     if (modelID === null) {
@@ -49,7 +50,14 @@ export function createIfcFacade(api: IfcWorkerLike): IfcFacade {
   }
 
   return {
+    exclusive(job) {
+      const run = job();
+      // The caller handles a failure; `open` only waits for the end.
+      runningJob = run.catch(() => null);
+      return run;
+    },
     async open(file, onProgress) {
+      await runningJob;
       fixLock = false;
       siteFormLock = false;
       if (modelID !== null) {

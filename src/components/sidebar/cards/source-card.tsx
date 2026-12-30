@@ -372,7 +372,7 @@ function BakedProjectedOriginNotice({
       {siteInSg === true &&
         "in Singapore. CORENET X reads the position from here, so it stays."}
       {siteInSg === false &&
-        "that looks like map coordinates, but not in Singapore. Re-export the model with SVY21 shared coordinates."}
+        "that looks like map coordinates, but not SVY21 ones in Singapore. Re-export the model with SVY21 shared coordinates."}
       {siteInSg === null && "that looks like map coordinates."}
     </p>
   );
@@ -390,8 +390,8 @@ function describeMapUnitFallback({
   resolvedUnitShort: string;
 }) {
   // Status comes from the reader's classification of the MapUnit entity.
-  // The schema axis matters for `absent` (IFC4 defaults to METRE, IFC2X3
-  // ePset falls back to project units — the legacy ePset convention) and
+  // The schema axis matters for `absent` (IFC4 defaults to METRE, for the
+  // IFC2X3 ePset see `resolveEpsetLengthUnit`) and
   // for `recovered-from-scale` (IFC4's is a malformed-IfcSIUnit repair;
   // the ePset one is the normal path for IfcGref-style files, which have
   // no way to declare a unit).
@@ -403,7 +403,7 @@ function describeMapUnitFallback({
     }
     case "absent": {
       return isEpsetSchema
-        ? `absent — using project unit (${projectLengthUnitShort})`
+        ? `absent — assumed ${resolvedUnitShort}`
         : "absent — assumed METRE";
     }
     case "recovered-from-scale": {

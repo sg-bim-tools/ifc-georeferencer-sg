@@ -245,7 +245,7 @@ export function useCorenet({
     },
     fix() {
       if (fixState === "none" && busyLabel === null) {
-        void runFix();
+        void getIfc().exclusive(runFix);
       }
     },
     saveFixed() {

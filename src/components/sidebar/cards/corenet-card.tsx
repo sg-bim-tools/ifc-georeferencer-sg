@@ -299,7 +299,7 @@ export function CorenetCard({
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {siteHasMapCoordinates ? (
-                  "The IfcSite has map coordinates outside Singapore. If the site is in Singapore, re-export the model with SVY21 shared coordinates."
+                  "The IfcSite has map coordinates, but not SVY21 ones in Singapore. If the site is in Singapore, re-export the model with SVY21 shared coordinates."
                 ) : (
                   <>
                     To place it in Singapore: set{" "}
@@ -393,7 +393,9 @@ function FixPane({
               doesn't.
             </>
           ) : (
-            <b>The IfcSite has map coordinates outside Singapore.</b>
+            <b>
+              The IfcSite has map coordinates, but not SVY21 ones in Singapore.
+            </b>
           )}
         </p>
         <p>{reexportAdvice()}</p>
